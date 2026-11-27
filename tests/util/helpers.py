@@ -103,11 +103,21 @@ def create_test_restaurant_owner(
     )
 
 def credentials(username: str, password: str):
+    """
+    Creates an instance of OAuth2PasswordRequestForm with the provided username and password.
+    """
     return OAuth2PasswordRequestForm(username=username, password=password)
 
-def token_for(user_id: str, *, secret=None, expires=None) -> str:
+def token_for(user: AnyUser, *, secret=None, expires=None) -> str:
+    """
+    Generates a JWT token for the given user. Optionally, a custom secret and expiration time can be provided.
+    If no secret is provided, the default SECRET_KEY is used. If no expiration time is provided,
+    the token will expire in 5 minutes from the current time.
+    """
     return jwt.encode(
-        {"sub": user_id, "exp": expires or datetime.now(UTC) + timedelta(minutes=5)},
+        {
+            "sub": user.id,
+            "exp": expires or datetime.now(UTC) + timedelta(minutes=5)},
         secret or SECRET_KEY,
         algorithm=ALGORITHM
     )
