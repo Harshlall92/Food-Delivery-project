@@ -139,3 +139,13 @@ async def get_current_active_admin(current_user: CurrentUser) -> Admin:
     return current_user
 
 CurrentAdmin = Annotated[Admin, Depends(get_current_active_admin)]
+
+def validate_role(user: AnyUser, *required: str):
+    """
+    Validates that the user has the required role. Raises an HTTPException if the user does not have the required role.
+    """
+    if user.role not in required:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"User does not have permission to access the resource (is not one of {', '.join(required)})"
+        )

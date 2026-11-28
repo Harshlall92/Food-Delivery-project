@@ -267,3 +267,22 @@ class TestGetCurrentActiveUser:
 
         assert e.value.status_code == 403
         assert e.value.detail.startswith("User is not a")
+
+class TestValidateRole:
+
+    def test_allows_user_with_required_role(self):
+        user = create_user_with_role("customer")
+
+        try:
+            auth.validate_role(user, "customer", "admin")
+        except auth.HTTPException:
+            pytest.fail("validate_role raised HTTPException unexpectedly!")
+
+    def test_rejects_user_without_required_role(self):
+        user = create_user_with_role("restaurant_owner")
+
+        with pytest.raises(auth.HTTPException) as e:
+            auth.validate_role(user, "customer", "admin")
+
+        assert e.value.status_code == 403
+        assert e.value.detail == "User does not have permission to access the resource (is not one of customer, admin)"
