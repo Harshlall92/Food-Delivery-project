@@ -101,6 +101,18 @@ async def authenticate_user(repository: UserRepository, form_data: OAuth2Passwor
         raise InvalidCredentialsError("Incorrect username or password.")
     return await create_access_token(user)
 
+
+def validate_role(user: AnyUser, *required: str) -> AnyUser:
+    """
+    Validates that the user has the required role. Raises an HTTPException if the user does not have the required role.
+    """
+    if user.role not in required:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"User does not have permission to access the resource (is not one of {', '.join(required)})"
+        )
+    return user
+
 async def get_current_active_customer(current_user: CurrentUser) -> Customer:
     """
     Returns the current active customer. Raises an HTTPException if the user is not a customer.
@@ -108,7 +120,7 @@ async def get_current_active_customer(current_user: CurrentUser) -> Customer:
     if current_user.role != "customer":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="User is not a customer"
+            detail="User does not have permission to access the resource (is not a customer)"
         )
     return current_user
 
@@ -121,7 +133,7 @@ async def get_current_active_restaurant_owner(current_user: CurrentUser) -> Rest
     if current_user.role != "restaurant_owner":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="User is not a restaurant owner"
+            detail="User does not have permission to access the resource (is not a restaurant owner)"
         )
     return current_user
 
@@ -134,18 +146,8 @@ async def get_current_active_admin(current_user: CurrentUser) -> Admin:
     if current_user.role != "admin":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="User is not an admin"
+            detail="User does not have permission to access the resource (is not an admin)"
         )
     return current_user
 
 CurrentAdmin = Annotated[Admin, Depends(get_current_active_admin)]
-
-def validate_role(user: AnyUser, *required: str):
-    """
-    Validates that the user has the required role. Raises an HTTPException if the user does not have the required role.
-    """
-    if user.role not in required:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"User does not have permission to access the resource (is not one of {', '.join(required)})"
-        )
