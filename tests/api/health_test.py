@@ -3,22 +3,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.schemas.user import AnyUser
 
-from tests.util.builders import PASSWORD, create_test_admin, create_user_with_role
+from tests.util.builders import create_test_admin, create_user_with_role
 from tests.util.fixtures import mocked_user_repository
-from tests.util.helpers import add_user_to_repository
+from tests.util.helpers import add_user_to_repository, token_for
 
 client = TestClient(app)
-
-def user_token(user: AnyUser):
-    response = client.post(
-        "/token",
-        data={"username": user.email, "password": PASSWORD}
-    )
-    
-    assert response.status_code == 200
-    return response.json()["access_token"]
 
 class TestHealthEndpoint:
 
@@ -40,7 +30,7 @@ class TestHealthEndpoint:
     def test_allows_active_admin(self, mocked_user_repository):
         admin = create_test_admin()
         add_user_to_repository(admin)
-        token = user_token(admin)
+        token = token_for(admin)
 
         response = client.get(
             "/health",
@@ -53,7 +43,7 @@ class TestHealthEndpoint:
     def test_rejects_inactive_admin(self, mocked_user_repository):
         admin = create_test_admin(active=False)
         add_user_to_repository(admin)
-        token = user_token(admin)
+        token = token_for(admin)
 
         response = client.get(
             "/health",
@@ -73,7 +63,7 @@ class TestHealthEndpoint:
     def test_forbids_non_admin_roles(self, mocked_user_repository, role):
         user = create_user_with_role(role)
         add_user_to_repository(user)
-        token = user_token(user)
+        token = token_for(user)
 
         response = client.get(
             "/health",

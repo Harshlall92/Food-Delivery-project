@@ -43,7 +43,7 @@ class TestDecodeToken:
     def test_returns_subject_for_valid_token(self):
         user = create_test_customer(password=PASSWORD)
 
-        token = token_for(user.id)
+        token = token_for(user)
         user_id = auth.decode_token(token)
 
         assert user_id == user.id
@@ -57,7 +57,7 @@ class TestDecodeToken:
     def test_raises_exception_for_expired_token(self):
         user = create_test_customer(password=PASSWORD)
 
-        expired_token = token_for(user.id, expires=auth.datetime.now(auth.UTC) - auth.timedelta(minutes=1))
+        expired_token = token_for(user, expires=auth.datetime.now(auth.UTC) - auth.timedelta(minutes=1))
 
         with pytest.raises(jwt.ExpiredSignatureError):
             auth.decode_token(expired_token)
@@ -65,7 +65,7 @@ class TestDecodeToken:
     def test_raises_exception_for_invalid_signature(self):
         user = create_test_customer(password=PASSWORD)
 
-        token = token_for(user.id, secret="wrong-secret")
+        token = token_for(user, secret="wrong-secret")
 
         with pytest.raises(jwt.InvalidSignatureError):
             auth.decode_token(token)
@@ -187,7 +187,7 @@ class TestGetCurrentUser:
         )
 
         with pytest.raises(auth.HTTPException) as e:
-            await auth.get_current_user(token_for(user.id))
+            await auth.get_current_user(token_for(user))
 
         assert e.value.status_code == 401
         assert e.value.headers
