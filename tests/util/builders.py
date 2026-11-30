@@ -3,6 +3,7 @@ from typing_extensions import Literal
 from app.schemas.cart import *
 
 from app.schemas.order import Order, OrderItem, OrderStatus
+from app.schemas.restaurant import Restaurant
 from app.schemas.user import Admin, Customer, CustomerAddress, RestaurantOwner, AnyUser
 
 def create_test_cart_item(
@@ -131,3 +132,17 @@ def create_user_with_role(role: Literal["customer", "restaurant_owner", "admin"]
         return create_test_admin(**kwargs)
     else:
         raise ValueError(f"Invalid role: {role}")
+
+def create_test_restaurant(
+        *,
+        name: str = "Test Restaurant",
+        address: str = "123 Test St",
+        cuisine: str = "Test Cuisine",
+        active: bool = True
+) -> Restaurant:
+    return Restaurant(
+        name=name,
+        address=address,
+        cuisine=cuisine,
+        active=active
+    )

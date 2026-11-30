@@ -95,18 +95,105 @@ API documentation can be found at: `/docs`
   - `401 Unauthorized` - The user is not authenticated
   - `403 Forbidden` - The user does not have permission to access the resource (is not an admin)
 
-- `GET /api/restaurants` - Returns a list of all restaurants.
-- `GET /api/restaurants/search` - Retrieves restaurants that contain the given name
-- `GET /api/restaurants/filter` - Retrieves restaurants that serve the given cuisine
-- `GET /api/restaurants/{restaurant_id}` - Returns the full details of a restaurant, including its name, address, cuisine, and menu items.
 - `GET /restaurants` - Return the restaurant page
 - `GET /restaurants/new` - Return the create new restaurant page
 - `GET /restaurants/{restaurant_id}` - Return the detail to a specfic restaurant
 - `GET /update-restaurants/{restaurant_id}` - Returns the update new restaurant page
-- `POST /api/restaurants` - Creates a new restaurant.
 - `POST /api/restaurants/{restaurant_id}/menu_items` - Creates a new menu item for a specific restaurant.
-- `PATCH /api/restaurants/{restaurant_id}` - Changes the one or multiple fields of a existing restaurants(id not included)
 - `PATCH /api/restaurants/{restaurant_id}/menu_items/{menu_item_id}` - Changes the one or multiple fields of a existing restaurant's menus items
+
+#### Restaurant API Endpoints
+
+Endpoints for creating, retrieving, updating, and deleting restaurants are available under the `/api/restaurants/` path.
+
+**Root:** `/api/restaurants`
+
+- `GET /` - Retrieves a list of all restaurants.
+  - **Permitted roles:** Customer, Admin
+  - **Request body:** None
+  - **Responses:**
+    - `200 OK` - Returns a list of `Restaurant` objects.
+    - `400 Bad Request` - The request is malformed, missing required parameters, or the user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to access the resource (is not a customer or admin)
+
+- `GET /search` - Retrieves restaurants that contain the given name.
+  - **Permitted roles:** Customer, Admin
+  - **Query parameter:** `name` (string)
+  - **Request body:** None
+  - **Responses:**
+    - `200 OK` - Returns a list of `Restaurant` objects matching the search criteria.
+    - `400 Bad Request` - The request is malformed, missing required parameters, or the user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to access the resource (is not a customer or admin)
+    - `404 Not Found` - No restaurants found matching the search criteria
+    - `422 Unprocessable Entity` - The request body is invalid or missing required fields
+
+- `GET /filter` - Retrieves restaurants that serve the given cuisine.
+  - **Permitted roles:** Customer, Admin
+  - **Query parameter:** `cuisine` (string)
+  - **Request body:** None
+  - **Responses:**
+    - `200 OK` - Returns a list of `Restaurant` objects serving the given cuisine.
+    - `400 Bad Request` - The request is malformed, missing required parameters, or the user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to access the resource (is not a customer or admin)
+    - `404 Not Found` - No restaurants found serving the given cuisine
+    - `422 Unprocessable Entity` - The request body is invalid or missing required fields
+
+- `POST /` - Creates a new restaurant.
+  - **Permitted roles:** Restaurant Owner, Admin
+  - **Request body** (`RestaurantCreate`): `{ "name": str, "address": str, "cuisine": str }`
+  - **Responses:**
+    - `201 Created` - Returns the created `Restaurant` object.
+    - `400 Bad Request` - The request is malformed, missing required parameters, or the user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to access the resource (is not an admin)
+    - `422 Unprocessable Entity` - The request body is invalid or missing required fields
+  
+- `GET /me` - Retrieves the full details of the restaurant owned by the user
+  - **Permitted roles:** Restaurant Owner
+  - **Request body:** None
+  - **Responses:**
+    - `200 OK` - Returns the `Restaurant` object owned by the user.
+    - `400 Bad Request` - The request is malformed, missing required parameters, or the user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to access the resource (is not a restaurant owner)
+    - `404 Not Found` - The restaurant owned by the user does not exist
+  
+- `PATCH /me` - Partially updates the details of the restaurant owned by the user.
+  - **Permitted roles:** Restaurant Owner
+  - **Request body** (`RestaurantUpdate`): `{ "name": str (optional), "address": str (optional), "cuisine": str (optional) }`
+  - **Responses:**
+    - `200 OK` - Returns the updated `Restaurant` object.
+    - `400 Bad Request` - The request is malformed, missing required parameters, or the user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to access the resource (is not a restaurant owner)
+    - `404 Not Found` - The restaurant owned by the user does not exist
+    - `422 Unprocessable Entity` - The request body is invalid
+
+- `GET /{restaurant_id}` - Retrieves the full details of a specific restaurant, including its name, address, cuisine, and menu items.
+  - **Permitted roles:** Customer, Admin
+  - **Path parameter:** `restaurant_id` (string)
+  - **Request body:** None
+  - **Responses:**
+    - `200 OK` - Returns the `Restaurant` object with its menu items.
+    - `400 Bad Request` - The request is malformed, missing required parameters, or the user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to access the resource (is not a customer or admin)
+    - `404 Not Found` - The restaurant with the given ID does not exist
+  
+- `PATCG /{restaurant_id}` - Partially updates the details of a specific restaurant, including its name, address, and cuisine.
+  - **Permitted roles:** Admin
+  - **Path parameter:** `restaurant_id` (string)
+  - **Request body** (`RestaurantUpdate`): `{ "name": str (optional), "address": str (optional), "cuisine": str (optional) }`
+  - **Responses:**
+    - `200 OK` - Returns the updated `Restaurant` object.
+    - `400 Bad Request` - The request is malformed, missing required parameters, or the user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to access the resource (is not an admin)
+    - `404 Not Found` - The restaurant with the given ID does not exist
+    - `422 Unprocessable Entity` - The request body is invalid
 
 #### User API Endpoints
 

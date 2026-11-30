@@ -7,6 +7,7 @@ from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel
 
 from app.repositories.base_repository import BaseRepository
+from app.schemas.restaurant import Restaurant
 from app.services.authentication import SECRET_KEY, ALGORITHM
 from app.schemas.user import AnyUser, Customer, RestaurantOwner
 from app.repositories.user_repository import UserRepository
@@ -133,3 +134,9 @@ def add_user_to_repository(user: AnyUser):
     Adds a user to the UserRepository.
     """
     _add_record_to_repository(UserRepository(), user)
+
+def add_restaurant_to_repository(restaurant: Restaurant):
+    """
+    Adds a restaurant to the RestaurantRepository.
+    """
+    _add_record_to_repository(RestaurantRepository(), restaurant)
