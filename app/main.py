@@ -18,7 +18,6 @@ print(f"Serving static files from: {FRONTEND_PATH}")
 app.mount("/static", StaticFiles(directory=FRONTEND_PATH), name="static")
 
 app.include_router(restaurants.router)
-app.include_router(menu_items.router)
 app.include_router(users.router)
 app.include_router(carts.router)
 app.include_router(orders.router)

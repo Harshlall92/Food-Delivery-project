@@ -6,8 +6,11 @@ from app.repositories.restaurant_repository import RestaurantRepository
 from app.repositories.menu_item_repository import MenuItemRepository
 from app.schemas.restaurant import *
 import app.services.restaurant_service as rService
+from app.api.routes import menu_items
 
 router = APIRouter(prefix = "/api/restaurants", tags=["restaurants"])
+
+router.include_router(menu_items.router)
 
 @router.get("",
     responses={
