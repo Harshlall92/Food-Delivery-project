@@ -2,6 +2,7 @@ from typing_extensions import Literal
 
 from app.schemas.cart import *
 
+from app.schemas.common import CanadianProvinceCode
 from app.schemas.menu_item import MenuItem
 from app.schemas.order import Order, OrderItem, OrderStatus
 from app.schemas.restaurant import Restaurant
@@ -162,4 +163,21 @@ def create_test_menu_item(
         description=description,
         price=price,
         available=available
+    )
+
+def create_test_customer_address(*,
+        label: str = "Home",
+        address_line_1: str = "123 Test St",
+        address_line_2: str | None = None,
+        city: str = "Test City",
+        province: CanadianProvinceCode = "BC",
+        postal_code: str = "A1A 1A1"
+) -> CustomerAddress:
+    return CustomerAddress(
+        label=label,
+        address_line_1=address_line_1,
+        address_line_2=address_line_2,
+        city=city,
+        province=province,
+        postal_code=postal_code
     )
