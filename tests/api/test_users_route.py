@@ -1,5 +1,6 @@
-from fastapi.testclient import TestClient
 import pytest
+from fastapi import status
+from fastapi.testclient import TestClient
 from app.main import app
 from tests.services.test_authentication import PASSWORD
 from tests.util.fixtures import mocked_user_repository, mocked_restaurant_repository
@@ -25,31 +26,45 @@ class TestCustomerRoutes:
 
     class TestCreateCustomerEndpoint:
 
+        endpoint = "/api/users/c"
+
         def test_create_customer_account(self, mocked_user_repository):
             payload = create_user_payload()
 
-            response = client.post("/api/users/c", json=payload)
+            response = client.post(self.endpoint, json=payload)
 
-            assert response.status_code == 201
+            assert response.status_code == status.HTTP_201_CREATED
             assert response.json()["email"] == payload["email"]
 
-        def test_create_customer_account_duplicate_email(self, mocked_user_repository):
+        def test_rejects_duplicate_email(self, mocked_user_repository):
             payload = create_user_payload()
 
-            client.post("/api/users/c", json=payload)
+            client.post(self.endpoint, json=payload)
 
-            response = client.post("/api/users/c", json=payload)
+            response = client.post(self.endpoint, json=payload)
 
-            assert response.status_code == 409
+            assert response.status_code == status.HTTP_409_CONFLICT
             assert response.json()["detail"] == f"User with email {payload['email']} already exists."
 
-        def test_create_customer_account_invalid_input(self, mocked_user_repository):
+        def test_rejects_mismatched_passwords(self, mocked_user_repository):
             payload = create_user_payload(confirm_password="differentpw")
 
-            response = client.post("/api/users/c", json=payload)
+            response = client.post(self.endpoint, json=payload)
 
-            assert response.status_code == 422
+            assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
             assert "Passwords do not match" in response.json()["detail"][0]["msg"]
+
+        @pytest.mark.parametrize(
+            "required_field", 
+            ["email", "password", "confirm_password", "first_name", "last_name"]
+        )
+        def test_rejects_missing_fields(self, required_field, mocked_user_repository):
+            payload = create_user_payload()
+            del payload[required_field]
+
+            response = client.post(self.endpoint, json=payload)
+
+            assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
     class TestUpdateCustomerEndpoint:
 
