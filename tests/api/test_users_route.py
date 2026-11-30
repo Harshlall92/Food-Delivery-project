@@ -1,14 +1,15 @@
 from fastapi.testclient import TestClient
 import pytest
 from app.main import app
+from tests.services.test_authentication import PASSWORD
 from tests.util.fixtures import mocked_user_repository, mocked_restaurant_repository
 
 client = TestClient(app)
 
-def create_test_user_create_dict(
+def create_user_payload(*,
         email = "test@example.com",
-        password = "testpw",
-        confirm_password = "testpw",
+        password = PASSWORD,
+        confirm_password = PASSWORD,
         first_name = "Test",
         last_name = "User",
         ) -> dict:
@@ -25,7 +26,7 @@ class TestCustomerRoutes:
     class TestCreateCustomerEndpoint:
 
         def test_create_customer_account(self, mocked_user_repository):
-            payload = create_test_user_create_dict()
+            payload = create_user_payload()
 
             response = client.post("/api/users/c", json=payload)
 
@@ -33,7 +34,7 @@ class TestCustomerRoutes:
             assert response.json()["email"] == payload["email"]
 
         def test_create_customer_account_duplicate_email(self, mocked_user_repository):
-            payload = create_test_user_create_dict()
+            payload = create_user_payload()
 
             client.post("/api/users/c", json=payload)
 
@@ -43,7 +44,7 @@ class TestCustomerRoutes:
             assert response.json()["detail"] == f"User with email {payload['email']} already exists."
 
         def test_create_customer_account_invalid_input(self, mocked_user_repository):
-            payload = create_test_user_create_dict(confirm_password="differentpw")
+            payload = create_user_payload(confirm_password="differentpw")
 
             response = client.post("/api/users/c", json=payload)
 
@@ -53,7 +54,7 @@ class TestCustomerRoutes:
     class TestUpdateCustomerEndpoint:
 
         def test_update_customer_account(self, mocked_user_repository):
-            customer_id = client.post("/api/users/c", json=create_test_user_create_dict()).json()["id"]
+            customer_id = client.post("/api/users/c", json=create_user_payload()).json()["id"]
 
             payload = {
                 "email": "other@example.com",
@@ -71,7 +72,7 @@ class TestCustomerRoutes:
 
         def test_update_customer_account_nonexistent_customer(self, mocked_user_repository):
 
-            client.post("/api/users/c", json=create_test_user_create_dict())
+            client.post("/api/users/c", json=create_user_payload())
 
             payload = {
                 "email": "other@example.com"
@@ -83,8 +84,8 @@ class TestCustomerRoutes:
             assert response.json()["detail"] == "User with id nonexistent-id not found."
 
         def test_update_customer_account_duplicate_email(self, mocked_user_repository):
-            customer = client.post("/api/users/c", json=create_test_user_create_dict())
-            client.post("/api/users/c", json=create_test_user_create_dict(email="other@example.com"))
+            customer = client.post("/api/users/c", json=create_user_payload())
+            client.post("/api/users/c", json=create_user_payload(email="other@example.com"))
 
             payload = {
                 "email": "other@example.com"
@@ -96,7 +97,7 @@ class TestCustomerRoutes:
             assert response.json()["detail"] == f"User with email {payload['email']} already exists."
 
         def test_update_customer_account_invalid_input(self, mocked_user_repository):
-            customer = client.post("/api/users/c", json=create_test_user_create_dict())
+            customer = client.post("/api/users/c", json=create_user_payload())
 
             payload = {
                 "password": "newpassword",
@@ -111,7 +112,7 @@ class TestCustomerRoutes:
     class TestAddCustomerAddressEndpoint:
 
         def test_add_address_to_customer(self, mocked_user_repository):
-            customer_id = client.post("/api/users/c", json=create_test_user_create_dict()).json()["id"]
+            customer_id = client.post("/api/users/c", json=create_user_payload()).json()["id"]
 
             address_payload = {
                 "label": "Home",
@@ -141,7 +142,7 @@ class TestCustomerRoutes:
             assert response.json()["detail"] == "User with id nonexistent-id not found."
 
         def test_add_duplicate_address_label_to_customer(self, mocked_user_repository):
-            customer_id = client.post("/api/users/c", json=create_test_user_create_dict()).json()["id"]
+            customer_id = client.post("/api/users/c", json=create_user_payload()).json()["id"]
 
             address_payload = {
                 "label": "Home",
@@ -159,7 +160,7 @@ class TestCustomerRoutes:
             assert response.json()["detail"] == f"Address with label {address_payload['label']} already exists for this customer."
 
         def test_add_address_to_non_customer(self, mocked_user_repository):
-            restaurant_owner_id = client.post("/api/users/r", json=create_test_user_create_dict()).json()["id"]
+            restaurant_owner_id = client.post("/api/users/r", json=create_user_payload()).json()["id"]
 
             address_payload = {
                 "label": "Home",
@@ -175,7 +176,7 @@ class TestCustomerRoutes:
             assert f"User with id {restaurant_owner_id} is not a customer." in response.json()["detail"]
 
         def test_add_address_invalid_input(self, mocked_user_repository):
-            customer_id = client.post("/api/users/c", json=create_test_user_create_dict()).json()["id"]
+            customer_id = client.post("/api/users/c", json=create_user_payload()).json()["id"]
 
             address_payload = {
                 "label": "Home",
@@ -193,7 +194,7 @@ class TestCustomerRoutes:
     class TestUpdateCustomerAddressEndpoint:
 
         def test_update_address_for_customer(self, mocked_user_repository):
-            customer_id = client.post("/api/users/c", json=create_test_user_create_dict()).json()["id"]
+            customer_id = client.post("/api/users/c", json=create_user_payload()).json()["id"]
 
             address_payload = {
                 "label": "Home",
@@ -233,7 +234,7 @@ class TestCustomerRoutes:
             assert response.json()["detail"] == "User with id nonexistent-id not found."
 
         def test_update_nonexistent_address_for_customer(self, mocked_user_repository):
-            customer_id = client.post("/api/users/c", json=create_test_user_create_dict()).json()["id"]
+            customer_id = client.post("/api/users/c", json=create_user_payload()).json()["id"]
 
             address_payload = {
                 "label": "Home",
@@ -249,7 +250,7 @@ class TestCustomerRoutes:
             assert response.json()["detail"] == f"Address with label NonexistentLabel not found for this customer."
 
         def test_update_address_for_non_customer(self, mocked_user_repository):
-            restaurant_owner_id = client.post("/api/users/r", json=create_test_user_create_dict()).json()["id"]
+            restaurant_owner_id = client.post("/api/users/r", json=create_user_payload()).json()["id"]
 
             address_payload = {
                 "label": "Home",
@@ -265,7 +266,7 @@ class TestCustomerRoutes:
             assert f"User with id {restaurant_owner_id} is not a customer." in response.json()["detail"]
 
         def test_update_address_invalid_input(self, mocked_user_repository):
-            customer_id = client.post("/api/users/c", json=create_test_user_create_dict()).json()["id"]
+            customer_id = client.post("/api/users/c", json=create_user_payload()).json()["id"]
 
             address_payload = {
                 "label": "Home",
@@ -295,7 +296,7 @@ class TestRestaurantOwnerRoutes:
     class TestCreateRestaurantOwnerEndpoint:
 
         def test_create_restaurant_owner_account(self, mocked_user_repository):
-            payload = create_test_user_create_dict()
+            payload = create_user_payload()
 
             response = client.post("/api/users/r", json=payload)
 
@@ -303,7 +304,7 @@ class TestRestaurantOwnerRoutes:
             assert response.json()["email"] == payload["email"]
 
         def test_create_restaurant_owner_account_duplicate_email(self, mocked_user_repository):
-            payload = create_test_user_create_dict()
+            payload = create_user_payload()
 
             client.post("/api/users/r", json=payload)
 
@@ -313,7 +314,7 @@ class TestRestaurantOwnerRoutes:
             assert response.json()["detail"] == f"User with email {payload['email']} already exists."
 
         def test_create_restaurant_owner_account_invalid_input(self, mocked_user_repository):
-            payload = create_test_user_create_dict(confirm_password="differentpw")
+            payload = create_user_payload(confirm_password="differentpw")
 
             response = client.post("/api/users/r", json=payload)
 
@@ -323,7 +324,7 @@ class TestRestaurantOwnerRoutes:
     class TestUpdateRestaurantOwnerEndpoint:
 
         def test_update_restaurant_owner(self, mocked_user_repository, mocked_restaurant_repository):
-            customer_id = client.post("/api/users/r", json=create_test_user_create_dict()).json()["id"]
+            customer_id = client.post("/api/users/r", json=create_user_payload()).json()["id"]
             restaurant_data = {
                 "name": "Test Restaurant",
                 "address": "123 Test St",
@@ -345,7 +346,7 @@ class TestRestaurantOwnerRoutes:
             assert response.json()["restaurant_id"] == restaurant_id
 
         def test_update_restaurant_owner_nonexistent_restaurant(self, mocked_user_repository, mocked_restaurant_repository):
-            owner_id = client.post("/api/users/r", json=create_test_user_create_dict()).json()["id"]
+            owner_id = client.post("/api/users/r", json=create_user_payload()).json()["id"]
 
             update_payload = {
                 "restaurant_id": "nonexistent-restaurant-id"
@@ -367,9 +368,9 @@ class TestRestaurantOwnerRoutes:
             assert "User with id nonexistent-user-id not found." in response.json()["detail"]
 
         def test_update_restaurant_owner_duplicate_email(self, mocked_user_repository, mocked_restaurant_repository):
-            restaurant_owner = client.post("/api/users/r", json=create_test_user_create_dict()).json()["id"]
+            restaurant_owner = client.post("/api/users/r", json=create_user_payload()).json()["id"]
             update_email = "other@example.com"
-            client.post("/api/users/r", json=create_test_user_create_dict(email=update_email))
+            client.post("/api/users/r", json=create_user_payload(email=update_email))
 
             update_payload = {
                 "email": update_email
@@ -381,7 +382,7 @@ class TestRestaurantOwnerRoutes:
             assert response.json()["detail"] == f"User with email {update_email} already exists."
 
         def test_update_restaurant_owner_invalid_input(self, mocked_user_repository, mocked_restaurant_repository):
-            restaurant_owner = client.post("/api/users/r", json=create_test_user_create_dict()).json()["id"]
+            restaurant_owner = client.post("/api/users/r", json=create_user_payload()).json()["id"]
 
             update_payload = {
                 "password": "newpassword",
