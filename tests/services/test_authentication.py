@@ -266,7 +266,7 @@ class TestGetCurrentActiveUser:
             await dependency(user)
 
         assert e.value.status_code == 403
-        assert e.value.detail.startswith("User is not a")
+        assert e.value.detail.startswith("User does not have permission to access the resource")
 
 class TestValidateRole:
 
