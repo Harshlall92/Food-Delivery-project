@@ -2,8 +2,9 @@ import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
 from app.main import app
+from app.schemas.common import CanadianProvinceCode
 from tests.services.test_authentication import PASSWORD
-from tests.util.builders import create_test_admin, create_test_customer, create_user_with_role
+from tests.util.builders import create_test_admin, create_test_customer, create_test_customer_address, create_user_with_role
 from tests.util.fixtures import mocked_user_repository, mocked_restaurant_repository
 from tests.util.helpers import add_user_to_repository, create_test_restaurant_owner, token_for
 
@@ -25,6 +26,20 @@ def create_user_payload(*,
     }
 
 class TestCustomerRoutes:
+
+    @staticmethod
+    def address_payload(*, 
+        label: str = "Home", address_line_1: str = "123 Main St", address_line_2: str | None = None,
+        city: str ="Testville", province: CanadianProvinceCode = "BC", postal_code: str = "A1A 1A1"
+    ):
+        return create_test_customer_address(
+            label=label,
+            address_line_1=address_line_1,
+            address_line_2=address_line_2,
+            city=city,
+            province=province,
+            postal_code=postal_code
+        ).model_dump()
 
     class TestCreateCustomerEndpoint:
 
@@ -284,85 +299,194 @@ class TestCustomerRoutes:
 
     class TestAddCustomerAddressEndpoint:
 
-        def test_add_address_to_customer(self, mocked_user_repository):
-            customer_id = client.post("/api/users/c", json=create_user_payload()).json()["id"]
+        def parametrize_endpoint(self, customer_id):
+            return f"/api/users/c/{customer_id}"
 
-            address_payload = {
-                "label": "Home",
-                "address_line_1": "123 Main St",
-                "city": "Testville",
-                "province": "BC",
-                "postal_code": "A1A 1A1"
-            }
+        @pytest.mark.parametrize(
+            "authorization_header",
+            ["", "Bearer invalid_token"]
+        )
+        def test_requires_authentication(self, authorization_header):
+            response = client.post(
+                self.parametrize_endpoint("some-customer-id"),
+                headers={"Authorization": authorization_header},
+                json=TestCustomerRoutes.address_payload()
+            )
 
-            response = client.post(f"/api/users/c/{customer_id}", json=address_payload)
+            assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
-            assert response.status_code == 200
-            assert any(addr["label"] == address_payload["label"] for addr in response.json()["addresses"])
+        def test_allows_correct_customer_and_adds_address(self, mocked_user_repository):
+            user = create_test_customer()
+            add_user_to_repository(user)
+            token = token_for(user)
+
+            payload = TestCustomerRoutes.address_payload()
+
+            response = client.post(
+                self.parametrize_endpoint(user.id),
+                headers={"Authorization": f"Bearer {token}"},
+                json=payload
+            )
+
+            assert response.status_code == status.HTTP_201_CREATED
+            assert any(addr["label"] == payload["label"] for addr in response.json()["addresses"])
+
+        def test_allows_admin_to_add_address_for_customer(self, mocked_user_repository):
+            customer = create_test_customer()
+            add_user_to_repository(customer)
+            admin = create_test_admin()
+            add_user_to_repository(admin)
+
+            token = token_for(admin)
+
+            payload = TestCustomerRoutes.address_payload()
+
+            response = client.post(
+                self.parametrize_endpoint(customer.id),
+                headers={"Authorization": f"Bearer {token}"},
+                json=payload
+            )
+
+            assert response.status_code == status.HTTP_201_CREATED
+            assert any(addr["label"] == payload["label"] for addr in response.json()["addresses"])
+
+        def test_rejects_inactive_user(self, mocked_user_repository):
+            customer = create_test_customer(active=False)
+            add_user_to_repository(customer)
+
+            token = token_for(customer)
+
+            payload = TestCustomerRoutes.address_payload()
+
+            response = client.post(
+                self.parametrize_endpoint(customer.id),
+                headers={"Authorization": f"Bearer {token}"},
+                json=payload
+            )
+
+            assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+        def test_rejects_request_by_wrong_role(self, mocked_user_repository):
+            restaurant_owner = create_test_restaurant_owner()
+            add_user_to_repository(restaurant_owner)
+
+            token = token_for(restaurant_owner)
+
+            payload = TestCustomerRoutes.address_payload()
+
+            response = client.post(
+                self.parametrize_endpoint("some-customer-id"),
+                headers={"Authorization": f"Bearer {token}"},
+                json=payload
+            )
+
+            assert response.status_code == status.HTTP_403_FORBIDDEN
+
+
 
         def test_add_address_to_nonexistent_customer(self, mocked_user_repository):
-            address_payload = {
-                "label": "Home",
-                "address_line_1": "123 Main St",
-                "city": "Testville",
-                "province": "BC",
-                "postal_code": "A1A 1A1"
-            }
+            admin = create_test_admin()
+            add_user_to_repository(admin)
+            token = token_for(admin)
 
-            response = client.post("/api/users/c/nonexistent-id", json=address_payload)
+            response = client.post(
+                self.parametrize_endpoint("nonexistent-id"),
+                headers={"Authorization": f"Bearer {token}"},
+                json=TestCustomerRoutes.address_payload()
+            )
 
-            assert response.status_code == 404
+            assert response.status_code == status.HTTP_404_NOT_FOUND
             assert response.json()["detail"] == "User with id nonexistent-id not found."
 
         def test_add_duplicate_address_label_to_customer(self, mocked_user_repository):
-            customer_id = client.post("/api/users/c", json=create_user_payload()).json()["id"]
+            customer = create_test_customer(
+                addresses=[create_test_customer_address(label="Home")]
+            )
+            add_user_to_repository(customer)
+            token = token_for(customer)
 
-            address_payload = {
-                "label": "Home",
-                "address_line_1": "123 Main St",
-                "city": "Testville",
-                "province": "BC",
-                "postal_code": "A1A 1A1"
-            }
+            payload = TestCustomerRoutes.address_payload()
 
-            client.post(f"/api/users/c/{customer_id}", json=address_payload)
+            response = client.post(
+                self.parametrize_endpoint(customer.id),
+                headers={"Authorization": f"Bearer {token}"},
+                json=payload
+            )
 
-            response = client.post(f"/api/users/c/{customer_id}", json=address_payload)
+            assert response.status_code == status.HTTP_409_CONFLICT
+            assert response.json()["detail"] == f"Address with label {payload['label']} already exists for this customer."
 
-            assert response.status_code == 409
-            assert response.json()["detail"] == f"Address with label {address_payload['label']} already exists for this customer."
+        def test_rejects_addition_to_non_customer(self, mocked_user_repository):
+            restaurant_owner = create_test_restaurant_owner()
+            add_user_to_repository(restaurant_owner)
+            admin = create_test_admin()
+            add_user_to_repository(admin)
+            token = token_for(admin)
 
-        def test_add_address_to_non_customer(self, mocked_user_repository):
-            restaurant_owner_id = client.post("/api/users/r", json=create_user_payload()).json()["id"]
+            response = client.post(
+                self.parametrize_endpoint(restaurant_owner.id),
+                headers={"Authorization": f"Bearer {token}"},
+                json=TestCustomerRoutes.address_payload()
+            )
 
-            address_payload = {
-                "label": "Home",
-                "address_line_1": "123 Main St",
-                "city": "Testville",
-                "province": "BC",
-                "postal_code": "A1A 1A1"
-            }
+            assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+            assert f"User with id {restaurant_owner.id} is not a customer." in response.json()["detail"]
 
-            response = client.post(f"/api/users/c/{restaurant_owner_id}", json=address_payload)
+        @pytest.mark.parametrize(
+            "missing_field",
+            ["address_line_1", "city", "province", "postal_code"]
+        )
+        def test_rejects_missing_required_fields(self,missing_field, mocked_user_repository):
+            customer = create_test_customer()
+            add_user_to_repository(customer)
+            token = token_for(customer)
 
-            assert response.status_code == 422
-            assert f"User with id {restaurant_owner_id} is not a customer." in response.json()["detail"]
+            payload = TestCustomerRoutes.address_payload()
+            del payload[missing_field]
 
-        def test_add_address_invalid_input(self, mocked_user_repository):
-            customer_id = client.post("/api/users/c", json=create_user_payload()).json()["id"]
+            response = client.post(
+                self.parametrize_endpoint(customer.id),
+                headers={"Authorization": f"Bearer {token}"},
+                json=payload
+            )
 
-            address_payload = {
-                "label": "Home",
-                "address_line_1": "",
-                "city": "Testville",
-                "province": "BC",
-                "postal_code": "A1A 1A1"
-            }
+            assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
-            response = client.post(f"/api/users/c/{customer_id}", json=address_payload)
+        def test_rejects_invalid_province_code(self, mocked_user_repository):
+            customer = create_test_customer()
+            add_user_to_repository(customer)
+            token = token_for(customer)
 
-            assert response.status_code == 422
-            assert any("Field cannot be empty" in err["msg"] for err in response.json()["detail"])
+            payload = TestCustomerRoutes.address_payload()
+            payload["province"] = "INVALID"
+
+            response = client.post(
+                self.parametrize_endpoint(customer.id),
+                headers={"Authorization": f"Bearer {token}"},
+                json=payload
+            )
+
+            assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+        @pytest.mark.parametrize(
+            "invalid_postal_code",
+            ["123", "A1A1A1", "A1A-1A1", "123 456"]
+        )
+        def test_rejects_invalid_postal_code_format(self, invalid_postal_code, mocked_user_repository):
+            customer = create_test_customer()
+            add_user_to_repository(customer)
+            token = token_for(customer)
+
+            payload = TestCustomerRoutes.address_payload()
+            payload["postal_code"] = invalid_postal_code
+
+            response = client.post(
+                self.parametrize_endpoint(customer.id),
+                headers={"Authorization": f"Bearer {token}"},
+                json=payload
+            )
+
+            assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
     class TestUpdateCustomerAddressEndpoint:
 
