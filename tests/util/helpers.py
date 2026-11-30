@@ -140,3 +140,9 @@ def add_restaurant_to_repository(restaurant: Restaurant):
     Adds a restaurant to the RestaurantRepository.
     """
     _add_record_to_repository(RestaurantRepository(), restaurant)
+
+def add_menu_item_to_repository(menu_item):
+    """
+    Adds a menu item to the MenuItemRepository.
+    """
+    _add_record_to_repository(MenuItemRepository(), menu_item)

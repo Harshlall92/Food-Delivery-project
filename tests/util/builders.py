@@ -2,6 +2,7 @@ from typing_extensions import Literal
 
 from app.schemas.cart import *
 
+from app.schemas.menu_item import MenuItem
 from app.schemas.order import Order, OrderItem, OrderStatus
 from app.schemas.restaurant import Restaurant
 from app.schemas.user import Admin, Customer, CustomerAddress, RestaurantOwner, AnyUser
@@ -145,4 +146,20 @@ def create_test_restaurant(
         address=address,
         cuisine=cuisine,
         active=active
+    )
+
+def create_test_menu_item(
+        restaurant_id: str,
+        *,
+        name: str = "Test Menu Item",
+        description: str = "This is a test menu item.",
+        price: float = 9.99,
+        available: bool = True
+) -> MenuItem:
+    return MenuItem(
+        restaurant_id=restaurant_id,
+        name=name,
+        description=description,
+        price=price,
+        available=available
     )
