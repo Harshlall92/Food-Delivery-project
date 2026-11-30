@@ -98,9 +98,7 @@ API documentation can be found at: `/docs`
 - `GET /restaurants` - Return the restaurant page
 - `GET /restaurants/new` - Return the create new restaurant page
 - `GET /restaurants/{restaurant_id}` - Return the detail to a specfic restaurant
-- `GET /update-restaurants/{restaurant_id}` - Returns the update new restaurant page
-- `POST /api/restaurants/{restaurant_id}/menu_items` - Creates a new menu item for a specific restaurant.
-- `PATCH /api/restaurants/{restaurant_id}/menu_items/{menu_item_id}` - Changes the one or multiple fields of a existing restaurant's menus items
+- `GET /update-restaurjants/{restaurant_id}` - Returns the update new restaurant page
 
 #### Restaurant API Endpoints
 
@@ -194,6 +192,32 @@ Endpoints for creating, retrieving, updating, and deleting restaurants are avail
     - `403 Forbidden` - The user does not have permission to access the resource (is not an admin)
     - `404 Not Found` - The restaurant with the given ID does not exist
     - `422 Unprocessable Entity` - The request body is invalid
+
+##### Menu Item API Endpoints
+
+- `POST /{restaurant_id}/menu` - Creates a new menu item for a specific restaurant.
+  - **Permitted roles:** Restaurant Owner, Admin
+  - **Path parameter:** `restaurant_id` (string)
+  - **Request body** (`MenuItemCreate`): `{ "name": str, "description": str, "price": float }`
+  - **Responses:**
+    - `201 Created` - Returns the created `MenuItem` object.
+    - `400 Bad Request` - The request is malformed, missing required parameters, or the user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to access the resource (is not a restaurant owner or admin) or the restaurant is not owned by the user
+    - `404 Not Found` - The restaurant with the given ID does not exist
+    - `422 Unprocessable Entity` - The request body is invalid or missing required fields
+
+- `PATCH /{restaurant_id}/menu/{menu_item_id}` - Partially updates the details of a specific menu item for a specific restaurant.
+  - **Permitted roles:** Restaurant Owner, Admin
+  - **Path parameters:** `restaurant_id` (string), `menu_item_id` (string)
+  - **Request body** (`MenuItemUpdate`): `{ "name": str (optional), "description": str (optional), "price": float (optional) }`
+  - **Responses:**
+    - `200 OK` - Returns the updated `MenuItem` object.
+    - `400 Bad Request` - The request is malformed, missing required parameters, or the user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to access the resource (is not a restaurant owner or admin) or the restaurant is not owned by the user
+    - `404 Not Found` - The restaurant or menu item with the given IDs does not exist
+    - `422 Unprocessable Entity` - The request body is invalid or missing required fields
 
 #### User API Endpoints
 
