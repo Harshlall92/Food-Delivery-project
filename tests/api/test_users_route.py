@@ -490,103 +490,225 @@ class TestCustomerRoutes:
 
     class TestUpdateCustomerAddressEndpoint:
 
-        def test_update_address_for_customer(self, mocked_user_repository):
-            customer_id = client.post("/api/users/c", json=create_user_payload()).json()["id"]
+        def parametrize_endpoint(self, customer_id, address_label):
+            return f"/api/users/c/{customer_id}/{address_label}"
 
-            address_payload = {
-                "label": "Home",
-                "address_line_1": "123 Main St",
-                "city": "Testville",
-                "province": "BC",
-                "postal_code": "A1A 1A1"
-            }
+        def customer_with_address(self, address_label="Home"):
+            customer = create_test_customer(
+                addresses=[create_test_customer_address(label=address_label)]
+            )
+            add_user_to_repository(customer)
+            return customer
 
-            client.post(f"/api/users/c/{customer_id}", json=address_payload)
+        @pytest.mark.parametrize(
+            "authorization_header",
+            ["", "Bearer invalid_token"]
+        )
+        def test_requires_authentication(self, authorization_header):
+            response = client.patch(
+                self.parametrize_endpoint("customer-id", "Label"),
+                headers={"Authorization": authorization_header},
+                json=TestCustomerRoutes.address_payload(label="Work")
+            )
 
-            updated_address_payload = {
-                "label": "Work",
-                "address_line_1": "456 Elm St",
-                "city": "Newville",
-                "province": "ON",
-                "postal_code": "B2B 2B2"
-            }
+            assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
-            response = client.patch(f"/api/users/c/{customer_id}/{address_payload['label']}", json=updated_address_payload)
+        def test_allows_customer_to_update_their_address(self, mocked_user_repository):
+            customer = self.customer_with_address(address_label="Home")
+            token = token_for(customer)
 
-            assert response.status_code == 200
+            updated_address_payload = TestCustomerRoutes.address_payload(
+                label="Home",
+                address_line_1="456 Elm St",
+                city="Newville",
+                province="ON",
+                postal_code="B2B 2B2"
+            )
+
+            response = client.patch(
+                self.parametrize_endpoint(customer.id, "Home"),
+                headers={"Authorization": f"Bearer {token}"},
+                json=updated_address_payload
+            )
+
+            assert response.status_code == status.HTTP_200_OK
             assert any(addr["address_line_1"] == updated_address_payload["address_line_1"] for addr in response.json()["addresses"])
 
-        def test_update_address_for_nonexistent_customer(self, mocked_user_repository):
-            address_payload = {
-                "label": "Home",
-                "address_line_1": "123 Main St",
-                "city": "Testville",
-                "province": "BC",
-                "postal_code": "A1A 1A1"
-            }
+        def test_allows_admin_to_update_customer_address(self, mocked_user_repository):
+            customer = self.customer_with_address(address_label="Home")
+            admin = create_test_admin()
+            add_user_to_repository(admin)
+            token = token_for(admin)
 
-            response = client.patch("/api/users/c/nonexistent-id/Home", json=address_payload)
+            updated_address_payload = TestCustomerRoutes.address_payload(
+                label="Home",
+                address_line_1="456 Elm St",
+                city="Newville",
+                province="ON",
+                postal_code="B2B 2B2"
+            )
 
-            assert response.status_code == 404
-            assert response.json()["detail"] == "User with id nonexistent-id not found."
+            response = client.patch(
+                self.parametrize_endpoint(customer.id, "Home"),
+                headers={"Authorization": f"Bearer {token}"},
+                json=updated_address_payload
+            )
 
-        def test_update_nonexistent_address_for_customer(self, mocked_user_repository):
-            customer_id = client.post("/api/users/c", json=create_user_payload()).json()["id"]
+            assert response.status_code == status.HTTP_200_OK
+            assert any(addr["address_line_1"] == updated_address_payload["address_line_1"] for addr in response.json()["addresses"])
 
-            address_payload = {
-                "label": "Home",
-                "address_line_1": "123 Main St",
-                "city": "Testville",
-                "province": "BC",
-                "postal_code": "A1A 1A1"
-            }
+        def test_rejects_update_by_wrong_customer(self, mocked_user_repository):
+            customer1 = self.customer_with_address(address_label="Home")
+            customer2 = self.customer_with_address(address_label="Home")
+            token = token_for(customer1)
 
-            response = client.patch(f"/api/users/c/{customer_id}/NonexistentLabel", json=address_payload)
+            updated_address_payload = TestCustomerRoutes.address_payload(
+                label="Home",
+                address_line_1="456 Elm St",
+                city="Newville",
+                province="ON",
+                postal_code="B2B 2B2"
+            )
 
-            assert response.status_code == 404
-            assert response.json()["detail"] == f"Address with label NonexistentLabel not found for this customer."
+            response = client.patch(
+                self.parametrize_endpoint(customer2.id, "Home"),
+                headers={"Authorization": f"Bearer {token}"},
+                json=updated_address_payload
+            )
 
-        def test_update_address_for_non_customer(self, mocked_user_repository):
-            restaurant_owner_id = client.post("/api/users/r", json=create_user_payload()).json()["id"]
+            assert response.status_code == status.HTTP_403_FORBIDDEN
+            assert response.json()["detail"] == "You do not have permission to update this address for this customer"
 
-            address_payload = {
-                "label": "Home",
-                "address_line_1": "123 Main St",
-                "city": "Testville",
-                "province": "BC",
-                "postal_code": "A1A 1A1"
-            }
+        def test_rejects_inactive_user(self, mocked_user_repository):
+            customer = create_test_customer(active=False, addresses=[create_test_customer_address(label="Home")])
+            add_user_to_repository(customer)
+            token = token_for(customer)
 
-            response = client.patch(f"/api/users/c/{restaurant_owner_id}/Home", json=address_payload)
+            updated_address_payload = TestCustomerRoutes.address_payload(
+                label="Home",
+                address_line_1="456 Elm St",
+                city="Newville",
+                province="ON",
+                postal_code="B2B 2B2"
+            )
 
-            assert response.status_code == 422
-            assert f"User with id {restaurant_owner_id} is not a customer." in response.json()["detail"]
+            response = client.patch(
+                self.parametrize_endpoint(customer.id, "Home"),
+                headers={"Authorization": f"Bearer {token}"},
+                json=updated_address_payload
+            )
 
-        def test_update_address_invalid_input(self, mocked_user_repository):
-            customer_id = client.post("/api/users/c", json=create_user_payload()).json()["id"]
+            assert response.status_code == status.HTTP_400_BAD_REQUEST
 
-            address_payload = {
-                "label": "Home",
-                "address_line_1": "123 Main St",
-                "city": "Testville",
-                "province": "BC",
-                "postal_code": "A1A 1A1"
-            }
+        def test_rejects_request_by_wrong_role(self, mocked_user_repository):
+            restaurant_owner = create_test_restaurant_owner()
+            add_user_to_repository(restaurant_owner)
+            token = token_for(restaurant_owner)
 
-            client.post(f"/api/users/c/{customer_id}", json=address_payload)
+            updated_address_payload = TestCustomerRoutes.address_payload(
+                label="Home",
+                address_line_1="456 Elm St",
+                city="Newville",
+                province="ON",
+                postal_code="B2B 2B2"
+            )
 
-            updated_address_payload = {
-                "label": "Work",
-                "address_line_1": "",
-                "city": "Newville",
-                "province": "ON",
-                "postal_code": "B2B 2B2"
-            }
+            response = client.patch(
+                self.parametrize_endpoint("some-customer-id", "Home"),
+                headers={"Authorization": f"Bearer {token}"},
+                json=updated_address_payload
+            )
 
-            response = client.patch(f"/api/users/c/{customer_id}/{address_payload['label']}", json=updated_address_payload)
+            assert response.status_code == status.HTTP_403_FORBIDDEN
 
-            assert response.status_code == 422
-            assert any("Field cannot be empty" in err["msg"] for err in response.json()["detail"])
+        def test_rejects_update_for_nonexistent_customer(self, mocked_user_repository):
+            admin = create_test_admin()
+            add_user_to_repository(admin)
+            token = token_for(admin)
+
+            updated_address_payload = TestCustomerRoutes.address_payload(
+                label="Home",
+                address_line_1="456 Elm St",
+                city="Newville",
+                province="ON",
+                postal_code="B2B 2B2"
+            )
+
+            response = client.patch(
+                self.parametrize_endpoint("nonexistent-customer-id", "Home"),
+                headers={"Authorization": f"Bearer {token}"},
+                json=updated_address_payload
+            )
+
+            assert response.status_code == status.HTTP_404_NOT_FOUND
+
+        def test_rejects_update_for_nonexistent_address_label(self, mocked_user_repository):
+            customer = self.customer_with_address(address_label="Home")
+            token = token_for(customer)
+
+            updated_address_payload = TestCustomerRoutes.address_payload(
+                label="Work",
+                address_line_1="456 Elm St",
+                city="Newville",
+                province="ON",
+                postal_code="B2B 2B2"
+            )
+
+            response = client.patch(
+                self.parametrize_endpoint(customer.id, "NonexistentLabel"),
+                headers={"Authorization": f"Bearer {token}"},
+                json=updated_address_payload
+            )
+
+            assert response.status_code == status.HTTP_404_NOT_FOUND
+            assert response.json()["detail"] == f"Address with label NonexistentLabel not found for this customer."       
+
+        @pytest.mark.parametrize(
+            "missing_field",
+            ["address_line_1", "city", "province", "postal_code"]
+        )
+        def test_rejects_update_with_invalid_payload(self, missing_field, mocked_user_repository):
+            customer = self.customer_with_address(address_label="Home")
+            token = token_for(customer)
+
+            updated_address_payload = TestCustomerRoutes.address_payload(
+                label="Home",
+                address_line_1="456 Elm St",
+                city="Newville",
+                province="ON",
+                postal_code="B2B 2B2"
+            )
+            del updated_address_payload[missing_field]
+
+            response = client.patch(
+                self.parametrize_endpoint(customer.id, "Home"),
+                headers={"Authorization": f"Bearer {token}"},
+                json=updated_address_payload
+            )
+
+            assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+        def test_rejects_update_to_non_customer(self, mocked_user_repository):
+            admin = create_test_admin()
+            add_user_to_repository(admin)
+            token = token_for(admin)
+
+            updated_address_payload = TestCustomerRoutes.address_payload(
+                label="Home",
+                address_line_1="456 Elm St",
+                city="Newville",
+                province="ON",
+                postal_code="B2B 2B2"
+            )
+
+            response = client.patch(
+                self.parametrize_endpoint(admin.id, "Home"),
+                headers={"Authorization": f"Bearer {token}"},
+                json=updated_address_payload
+            )
+
+            assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+            assert f"User with id {admin.id} is not a customer." in response.json()["detail"]
 
 class TestRestaurantOwnerRoutes:
 
