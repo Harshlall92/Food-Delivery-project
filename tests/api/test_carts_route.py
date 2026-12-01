@@ -1,16 +1,10 @@
 import asyncio
-
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
 
 from app.main import app
 from app.repositories.cart_repository import CartRepository
-from app.repositories.menu_item_repository import MenuItemRepository
-from app.repositories.restaurant_repository import RestaurantRepository
-from app.repositories.user_repository import UserRepository
-from app.schemas.menu_item import MenuItem
-from app.schemas.restaurant import Restaurant
 from tests.util.builders import create_test_admin, create_test_cart, create_test_cart_item, create_test_restaurant, create_test_menu_item, create_user_with_role, create_test_customer, create_test_restaurant_owner
 from tests.util.fixtures import (
     mocked_cart_repository, mocked_menu_item_repository,
@@ -19,9 +13,6 @@ from tests.util.fixtures import (
 from tests.util.helpers import add_cart_to_repository, add_restaurant_to_repository, add_menu_item_to_repository, add_user_to_repository, token_for
 
 client = TestClient(app)
-
-CUSTOMER_ID = "01a1e9a4-021a-7f27-8546-c524b7f1ae7b"
-MISSING_ID = "00000000-0000-0000-0000-000000000000"
 
 class CartTestEnvironment:
 
@@ -50,39 +41,121 @@ def cart_item_add_payload(menu_item_id: str, *, quantity: int = 1):
 
 class TestDeleteCartEndpoint:
 
-    def test_delete_cart_full_workflow(self, setup_test):
-        asyncio.run(CartRepository().add_record(create_test_cart(customer_id=CUSTOMER_ID)))
+    def parametrize_endpoint(self, customer_id):
+        return f"/api/carts/{customer_id}"
 
-        response = client.delete(f"/api/carts/{CUSTOMER_ID}")
-        assert response.status_code == 204
+    @pytest.mark.parametrize(
+        "authorization_header",
+        ["", "Bearer invalid-token"]
+    )
+    def test_requires_authentication(self, authorization_header):
+        response = client.delete(
+            self.parametrize_endpoint("some-customer-id"),
+            headers={"Authorization": authorization_header}
+        )
+
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+    def test_permits_correct_customer_and_deletes_cart(self, setup_test):
+        customer = create_test_customer()
+        add_user_to_repository(customer)
+
+        cart = create_test_cart(
+            customer_id=customer.id, restaurant_id=setup_test.active_restaurant.id,
+            items=[create_test_cart_item(menu_item_id=setup_test.available_item_1.id, quantity=1, price=setup_test.available_item_1.price)],
+            subtotal="5.0"
+        )
+        add_cart_to_repository(cart)
+
+        token = token_for(customer)
+
+        response = client.delete(
+            self.parametrize_endpoint(customer.id),
+            headers={"Authorization": f"Bearer {token}"}
+        )
+
+        assert response.status_code == status.HTTP_204_NO_CONTENT
         assert response.content == b""
         assert asyncio.run(CartRepository().get_all()) == []
 
-        # The cart is gone, so retrieving or deleting it again returns 404
-        assert client.get(f"/api/carts/{CUSTOMER_ID}").status_code == 404
-        assert client.delete(f"/api/carts/{CUSTOMER_ID}").status_code == 404
+    def test_permits_admin_role_to_delete_any_cart(self, setup_test):
+        admin_user = create_test_admin()
+        add_user_to_repository(admin_user)
 
-    def test_delete_cart_not_found_returns_404(self, setup_test):
-        response = client.delete(f"/api/carts/{MISSING_ID}")
+        customer = create_test_customer()
+        add_user_to_repository(customer)
 
-        assert response.status_code == 404
-        assert response.json()["detail"] == f"Cart for customer with id {MISSING_ID} not found."
+        cart = create_test_cart(
+            customer_id=customer.id, restaurant_id=setup_test.active_restaurant.id,
+            items=[create_test_cart_item(menu_item_id=setup_test.available_item_1.id, quantity=1, price=setup_test.available_item_1.price)],
+            subtotal="5.0"
+        )
+        add_cart_to_repository(cart)
 
-@pytest.fixture
-def create_cart_setup(mocked_cart_repository, mocked_user_repository,
-                      mocked_restaurant_repository, mocked_menu_item_repository):
-    customer = create_test_customer(email="customer@example.com")
-    inactive_customer = create_test_customer(email="inactive@example.com").model_copy(update={"active": False})
-    owner = create_test_restaurant_owner(email="owner@example.com")
-    for user in (customer, inactive_customer, owner):
-        asyncio.run(UserRepository().add_record(user))
+        token = token_for(admin_user)
 
-    asyncio.run(RestaurantRepository().add_record(Restaurant(id="r1", name="Open", address="1 Main", cuisine="korean")))
-    asyncio.run(MenuItemRepository().add_record(MenuItem(id="m1", restaurant_id="r1", name="Pizza", price=5.0)))
-    asyncio.run(MenuItemRepository().add_record(MenuItem(id="m2", restaurant_id="r1", name="Soup", price=4.0, available=False)))
+        response = client.delete(
+            self.parametrize_endpoint(customer.id),
+            headers={"Authorization": f"Bearer {token}"}
+        )
 
-    return {"customer": customer.id, "inactive": inactive_customer.id, "owner": owner.id}
+        assert response.status_code == status.HTTP_204_NO_CONTENT
+        assert response.content == b""
+        assert asyncio.run(CartRepository().get_all()) == []
 
+    def test_forbids_other_customers_from_deleting_cart(self, setup_test):
+        customer1 = create_test_customer(email="customer1@example.com")
+        customer2 = create_test_customer(email="customer2@example.com")
+        add_user_to_repository(customer1)
+        add_user_to_repository(customer2)
+
+        token = token_for(customer2)
+
+        response = client.delete(
+            self.parametrize_endpoint(customer1.id),
+            headers={"Authorization": f"Bearer {token}"}
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_rejects_inactive_user(self, setup_test):
+        inactive_customer = create_test_customer(active=False)
+        add_user_to_repository(inactive_customer)
+
+        token = token_for(inactive_customer)
+
+        response = client.delete(
+            self.parametrize_endpoint(inactive_customer.id),
+            headers={"Authorization": f"Bearer {token}"}
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_rejects_incorrect_role(self, setup_test):
+        owner = create_test_restaurant_owner()
+        add_user_to_repository(owner)
+
+        token = token_for(owner)
+
+        response = client.delete(
+            self.parametrize_endpoint("some-customer-id"),
+            headers={"Authorization": f"Bearer {token}"}
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_returns_404_if_cart_not_found(self, setup_test):
+        customer = create_test_customer()
+        add_user_to_repository(customer)
+
+        token = token_for(customer)
+
+        response = client.delete(
+            self.parametrize_endpoint(customer.id),
+            headers={"Authorization": f"Bearer {token}"}
+        )
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
 
 class TestCreateCartEndpoint:
 
