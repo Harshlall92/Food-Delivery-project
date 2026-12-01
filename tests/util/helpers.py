@@ -146,3 +146,9 @@ def add_menu_item_to_repository(menu_item):
     Adds a menu item to the MenuItemRepository.
     """
     _add_record_to_repository(MenuItemRepository(), menu_item)
+
+def add_cart_to_repository(cart):
+    """
+    Adds a cart to the CartRepository.
+    """
+    _add_record_to_repository(CartRepository(), cart)
