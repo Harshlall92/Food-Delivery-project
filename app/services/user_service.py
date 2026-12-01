@@ -15,7 +15,7 @@ async def update_customer(repository: UserRepository, customer_id: str, data: Us
     if customer is None:
         raise ItemNotFoundError(f"User with id {customer_id} not found.")
 
-    changes = data.model_dump(exclude_unset=True)
+    changes = data.model_dump(exclude_unset=True, exclude_none=True)
     updated = Customer(**{**customer.model_dump(), **changes})
 
     if await repository.contains_email(updated.email) and updated.email != customer.email:
@@ -85,7 +85,7 @@ async def update_restaurant_owner(user_repository: UserRepository, restaurant_re
         if await restaurant_repository.get_by_id(data.restaurant_id) is None:
             raise ItemNotFoundError(f"Restaurant with id {data.restaurant_id} not found.")
 
-    changes = data.model_dump(exclude_unset=True)
+    changes = data.model_dump(exclude_unset=True, exclude_none=True)
     updated = RestaurantOwner(**{**owner.model_dump(), **changes})
 
     if await user_repository.contains_email(updated.email) and updated.email != owner.email:
