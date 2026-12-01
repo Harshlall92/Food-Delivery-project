@@ -44,7 +44,7 @@ class TestAddItemForRestaurant:
         "role",
         ["restaurant_owner", "admin"]
     )
-    def test_allows_correct_user_role_and_creates_item(self, role, mocked_user_repository, mocked_restaurant_repository):
+    def test_allows_correct_user_role_and_creates_item(self, role, mocked_user_repository, mocked_restaurant_repository, mocked_menu_item_repository):
         restaurant = create_test_restaurant()
         add_restaurant_to_repository(restaurant)
 
