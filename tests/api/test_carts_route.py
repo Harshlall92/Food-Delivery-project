@@ -348,3 +348,168 @@ class TestGetCartEndpoint:
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
+class TestAddItemToCartEndpoint:
+
+    endpoint = "/api/carts/me"
+
+    @pytest.mark.parametrize(
+        "authorization_header",
+        ["", "Bearer invalid-token"]
+    )
+    def test_requires_authentication(self, authorization_header):
+        response = client.post(
+            self.endpoint,
+            headers={"Authorization": authorization_header},
+            json=cart_item_add_payload(menu_item_id="some-menu-item-id")
+        )
+
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+    def test_permits_customer_role_and_adds_item_to_cart(self, setup_test):
+        customer = create_test_customer()
+        add_user_to_repository(customer)
+
+        cart = create_test_cart(
+            customer_id=customer.id, restaurant_id=setup_test.active_restaurant.id,
+            items=[create_test_cart_item(menu_item_id=setup_test.available_item_1.id, quantity=1, price=setup_test.available_item_1.price)],
+            subtotal="5.0"
+        )
+        add_cart_to_repository(cart)
+
+        token = token_for(customer)
+
+        response = client.post(
+            self.endpoint,
+            headers={"Authorization": f"Bearer {token}"},
+            json=cart_item_add_payload(setup_test.available_item_2.id)
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["id"] == customer.id
+        assert response.json()["subtotal"] == "15.00"  # 5.0 + 10.0
+
+    def test_updates_quantity_if_item_already_in_cart(self, setup_test):
+        customer = create_test_customer()
+        add_user_to_repository(customer)
+
+        cart = create_test_cart(
+            customer_id=customer.id, restaurant_id=setup_test.active_restaurant.id,
+            items=[create_test_cart_item(menu_item_id=setup_test.available_item_1.id, quantity=1, price=setup_test.available_item_1.price)],
+            subtotal="5.0"
+        )
+        add_cart_to_repository(cart)
+
+        token = token_for(customer)
+
+        response = client.post(
+            self.endpoint,
+            headers={"Authorization": f"Bearer {token}"},
+            json=cart_item_add_payload(setup_test.available_item_1.id, quantity=2)
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["id"] == customer.id
+        assert response.json()["subtotal"] == "15.00"  # 5.0 * 3 (1 existing + 2 added)
+
+    @pytest.mark.parametrize(
+        "role",
+        ["restaurant_owner", "admin"]
+    )
+    def test_forbids_non_customer_roles(self, setup_test, role):
+        user = create_user_with_role(role)
+        add_user_to_repository(user)
+        token = token_for(user)
+
+        response = client.post(
+            self.endpoint,
+            headers={"Authorization": f"Bearer {token}"},
+            json=cart_item_add_payload(menu_item_id=setup_test.available_item_1.id)
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_rejects_inactive_customer(self, setup_test):
+        customer = create_test_customer(active=False)
+        add_user_to_repository(customer)
+        token = token_for(customer)
+
+        response = client.post(
+            self.endpoint,
+            headers={"Authorization": f"Bearer {token}"},
+            json=cart_item_add_payload(setup_test.available_item_1.id)
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_rejects_unavailable_menu_item(self, setup_test):
+        customer = create_test_customer()
+        add_user_to_repository(customer)
+
+        cart = create_test_cart(
+            customer_id=customer.id, restaurant_id=setup_test.active_restaurant.id,
+            items=[create_test_cart_item(menu_item_id=setup_test.available_item_1.id, quantity=1, price=setup_test.available_item_1.price)],
+            subtotal="5.0"
+        )
+        add_cart_to_repository(cart)
+
+        token = token_for(customer)
+
+        response = client.post(
+            self.endpoint,
+            headers={"Authorization": f"Bearer {token}"},
+            json=cart_item_add_payload(setup_test.unavailable_item.id)
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert "not available" in response.json()["detail"]
+
+    def test_rejects_menu_item_from_different_restaurant(self, setup_test):
+        customer = create_test_customer()
+        add_user_to_repository(customer)
+        token = token_for(customer)
+
+        initial_cart = create_test_cart(
+            customer_id=customer.id, restaurant_id=setup_test.active_restaurant.id,
+            items=[create_test_cart_item(menu_item_id=setup_test.available_item_1.id, quantity=1, price=setup_test.available_item_1.price)],
+            subtotal="5.0"
+        )
+        add_cart_to_repository(initial_cart)
+
+        response = client.post(
+            self.endpoint,
+            headers={"Authorization": f"Bearer {token}"},
+            json=cart_item_add_payload(setup_test.item_in_inactive_restaurant.id)
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    def test_raises_error_when_menu_item_not_found(self, setup_test):
+        customer = create_test_customer()
+        add_user_to_repository(customer)
+        token = token_for(customer)
+
+        response = client.post(
+            self.endpoint,
+            headers={"Authorization": f"Bearer {token}"},
+            json=cart_item_add_payload("nonexistent-menu-item-id")
+        )
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    @pytest.mark.parametrize(
+        "invalid_quantity",
+        [0, -1, 1.5, "two", None]
+    )
+    def test_rejects_invalid_quantity(self, setup_test, invalid_quantity):
+        customer = create_test_customer()
+        add_user_to_repository(customer)
+        token = token_for(customer)
+
+        response = client.post(
+            self.endpoint,
+            headers={"Authorization": f"Bearer {token}"},
+            json=cart_item_add_payload(setup_test.available_item_1.id, quantity=invalid_quantity)
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
