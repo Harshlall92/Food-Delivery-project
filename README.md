@@ -225,12 +225,74 @@ Endpoints for user-related operations are available under the `/api/users/` path
 
 **Root:** `/api/users`
 
-- `POST /c` - Creates a new customer account.
-- `PATCH /c/{user_id}` - Updates an existing customer account.
-- `POST /c/{user_id}` - Adds a new address to an existing customer account.
-- `PATCH /c/{user_id}/{address_label}` - Updates an existing address for a customer account.
-- `POST /r` - Creates a new restaurant owner account.
-- `PATCH /r/{user_id}` - Updates an existing restaurant owner account.
+##### Customer Account API Endpoints
+
+**Root:** `/api/users/c`
+
+- `POST /` - Creates a new customer account.
+  - **Request body** (`UserCreate`): `{"email": str, "password": str, "confirm_password": str, "first_name": str, "last_name": str}`
+  - **Responses:**
+    - `201 Created` - Returns the created `Customer` object.
+    - `409 Conflict` - A customer with the given email already exists.
+    - `422 Unprocessable Entity` - The request body is invalid or missing required fields 
+
+- `PATCH /{user_id}` - Updates an existing customer account.
+  - **Path parameter:** `user_id` (string)
+  - **Request body** (`UserUpdate`): `{"email": str (optional), "password": str (optional), "confirm_password": str (optional), "first_name": str (optional), "last_name": str (optional), active: bool (optional)}`
+  - **Responses:**
+    - `200 OK` - Returns the updated `Customer` object.
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to update the account (is not the account owner or an admin)
+    - `404 Not Found` - The customer with the given ID does not exist.
+    - `409 Conflict` - A customer with the given email already exists.
+    - `422 Unprocessable Entity` - The request body is invalid or missing required fields
+
+- `POST /{user_id}` - Adds a new address to an existing customer account.
+  - **Path parameter:** `user_id` (string)
+  - **Request body** (`CustomerAddress`): `{"label": str, "address_line_1": str, "address_line_2": str (optional), "city": str, "province": str (capitalized two character province code), "postal code": str (capitalized postal code in the format A1A 1A1)}`
+  - **Responses:**
+    - `201 Created` - Returns the updated `Customer` object with the new address.
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to add an address (is not the account owner or an admin)
+    - `404 Not Found` - The customer with the given ID does not exist.
+    - `409 Conflict` - An address with the given label already exists for the customer.
+    - `422 Unprocessable Entity` - The request body is invalid or missing required fields
+
+- `PATCH /{user_id}/{address_label}` - Updates an existing address for a customer account.
+  - **Path parameters:** `user_id` (string), `address_label` (string)
+  - **Request body** (`CustomerAddress`): `{"label": str, "address_line_1": str, "address_line_2": str (optional), "city": str, "province": str (capitalized two character province code), "postal code": str (capitalized postal code in the format A1A 1A1)}`
+  - **Responses:**
+    - `200 OK` - Returns the updated `Customer` object with the updated address.
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to update the address (is not the account owner or an admin)
+    - `404 Not Found` - The customer with the given ID or the address with the given label does not exist.
+    - `422 Unprocessable Entity` - The request body is invalid or missing required fields
+
+##### Restaurant Owner Account API Endpoints
+
+**Root:** `/api/users/r`
+
+- `POST /` - Creates a new restaurant owner account.
+  - **Request body** (`UserCreate`): `{"email": str, "password": str, "confirm_password": str, "first_name": str, "last_name": str}`
+  - **Responses:**
+    - `201 Created` - Returns the created `RestaurantOwner` object.
+    - `409 Conflict` - A restaurant owner with the given email already exists.
+    - `422 Unprocessable Entity` - The request body is invalid or missing required fields
+
+- `PATCH /{user_id}` - Updates an existing restaurant owner account.
+  - **Path parameter:** `user_id` (string)
+  - **Request body** (`RestaurantOwnerUpdate`): `{"email": str (optional), "password": str (optional), "confirm_password": str (optional), "first_name": str (optional), "last_name": str (optional), active: bool (optional), "restaurant_id": str (optional)}`
+  - **Responses:**
+    - `200 OK` - Returns the updated `RestaurantOwner` object.
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to update the account (is not the account owner or an admin)
+    - `404 Not Found` - The restaurant owner with the given ID does not exist.
+    - `409 Conflict` - A restaurant owner with the given email already exists.
+    - `422 Unprocessable Entity` - The request body is invalid or missing required fields
 
 #### Cart API Endpoints
 
