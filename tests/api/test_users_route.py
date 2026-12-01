@@ -4,9 +4,9 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.schemas.common import CanadianProvinceCode
 from tests.services.test_authentication import PASSWORD
-from tests.util.builders import create_test_admin, create_test_customer, create_test_customer_address, create_user_with_role
+from tests.util.builders import create_test_admin, create_test_customer, create_test_customer_address, create_user_with_role, create_test_restaurant_owner
 from tests.util.fixtures import mocked_user_repository, mocked_restaurant_repository
-from tests.util.helpers import add_user_to_repository, create_test_restaurant_owner, token_for
+from tests.util.helpers import add_user_to_repository, token_for
 
 client = TestClient(app)
 
@@ -757,73 +757,188 @@ class TestRestaurantOwnerRoutes:
             
     class TestUpdateRestaurantOwnerEndpoint:
 
-        def test_update_restaurant_owner(self, mocked_user_repository, mocked_restaurant_repository):
-            customer_id = client.post("/api/users/r", json=create_user_payload()).json()["id"]
-            restaurant_data = {
-                "name": "Test Restaurant",
-                "address": "123 Test St",
-                "cuisine": "Test Cuisine"
-            }
-            restaurant_response = client.post("/api/restaurants", json=restaurant_data)
-
-            assert restaurant_response.status_code == 201
-
-            restaurant_id = restaurant_response.json()["id"]
-
-            update_payload = {
+        def parametrize_endpoint(self, owner_id):
+            return f"/api/users/r/{owner_id}"
+        
+        def update_restaurant_owner_payload(self, *,
+            email: str | None = None, password: str | None = None, confirm_password: str | None = None,
+            first_name: str | None = None, last_name: str | None = None, restaurant_id: str | None = None
+        ):
+            return {
+                "email": email,
+                "password": password,
+                "confirm_password": confirm_password,
+                "first_name": first_name,
+                "last_name": last_name,
                 "restaurant_id": restaurant_id
             }
 
-            response = client.patch(f"/api/users/r/{customer_id}", json=update_payload)
+        @pytest.mark.parametrize(
+            "authorization_header",
+            ["", "Bearer invalid_token"]
+        )
+        def test_requires_authentication(self, authorization_header):
+            response = client.patch(
+                self.parametrize_endpoint("some-owner-id"),
+                headers={"Authorization": authorization_header},
+                json=self.update_restaurant_owner_payload()
+            )
+            assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
-            assert response.status_code == 200
-            assert response.json()["restaurant_id"] == restaurant_id
+        def test_allows_restaurant_owner_to_update_their_account(self, mocked_user_repository):
+            owner = create_test_restaurant_owner()
+            add_user_to_repository(owner)
+            token = token_for(owner)
 
-        def test_update_restaurant_owner_nonexistent_restaurant(self, mocked_user_repository, mocked_restaurant_repository):
-            owner_id = client.post("/api/users/r", json=create_user_payload()).json()["id"]
+            response = client.patch(
+                self.parametrize_endpoint(owner.id),
+                headers={"Authorization": f"Bearer {token}"},
+                json=self.update_restaurant_owner_payload(email="newemail@example.com")
+            )
 
-            update_payload = {
-                "restaurant_id": "nonexistent-restaurant-id"
-            }
+            assert response.status_code == status.HTTP_200_OK
+            assert response.json()["email"] == "newemail@example.com"
 
-            response = client.patch(f"/api/users/r/{owner_id}", json=update_payload)
+        def test_allows_admin_to_update_restaurant_owner_account(self, mocked_user_repository):
+            owner = create_test_restaurant_owner()
+            add_user_to_repository(owner)
+            admin = create_test_admin()
+            add_user_to_repository(admin)
+            token = token_for(admin)
 
-            assert response.status_code == 404
-            assert "Restaurant with id nonexistent-restaurant-id not found." in response.json()["detail"]
+            response = client.patch(
+                self.parametrize_endpoint(owner.id),
+                headers={"Authorization": f"Bearer {token}"},
+                json=self.update_restaurant_owner_payload(email="newemail@example.com")
+            )
 
-        def test_update_restaurant_owner_nonexistent_user(self, mocked_user_repository, mocked_restaurant_repository):
-            update_payload = {
-                "restaurant_id": "some-restaurant-id"
-            }
+            assert response.status_code == status.HTTP_200_OK
+            assert response.json()["email"] == "newemail@example.com"
 
-            response = client.patch("/api/users/r/nonexistent-user-id", json=update_payload)
+        def test_rejects_update_by_wrong_restaurant_owner(self, mocked_user_repository):
+            owner1 = create_test_restaurant_owner(email="owner1@example.com")
+            owner2 = create_test_restaurant_owner(email="owner2@example.com")
+            add_user_to_repository(owner1)
+            add_user_to_repository(owner2)
+            token = token_for(owner2)
 
-            assert response.status_code == 404
-            assert "User with id nonexistent-user-id not found." in response.json()["detail"]
+            response = client.patch(
+                self.parametrize_endpoint(owner1.id),
+                headers={"Authorization": f"Bearer {token}"},
+                json=self.update_restaurant_owner_payload(email="newemail@example.com")
+            )
 
-        def test_update_restaurant_owner_duplicate_email(self, mocked_user_repository, mocked_restaurant_repository):
-            restaurant_owner = client.post("/api/users/r", json=create_user_payload()).json()["id"]
-            update_email = "other@example.com"
-            client.post("/api/users/r", json=create_user_payload(email=update_email))
+            assert response.status_code == status.HTTP_403_FORBIDDEN
+            assert response.json()["detail"] == "You do not have permission to update this account"
 
-            update_payload = {
-                "email": update_email
-            }
+        def test_rejects_inactive_user(self, mocked_user_repository):
+            owner = create_test_restaurant_owner(active=False)
+            add_user_to_repository(owner)
+            token = token_for(owner)
 
-            response = client.patch(f"/api/users/r/{restaurant_owner}", json=update_payload)
+            response = client.patch(
+                self.parametrize_endpoint(owner.id),
+                headers={"Authorization": f"Bearer {token}"},
+                json=self.update_restaurant_owner_payload(email="newemail@example.com")
+            )
 
-            assert response.status_code == 409
-            assert response.json()["detail"] == f"User with email {update_email} already exists."
+            assert response.status_code == status.HTTP_400_BAD_REQUEST
 
-        def test_update_restaurant_owner_invalid_input(self, mocked_user_repository, mocked_restaurant_repository):
-            restaurant_owner = client.post("/api/users/r", json=create_user_payload()).json()["id"]
+        def test_rejects_request_by_wrong_role(self, mocked_user_repository):
+            customer = create_test_customer()
+            add_user_to_repository(customer)
+            token = token_for(customer)
 
-            update_payload = {
-                "password": "newpassword",
-                "confirm_password": "differentpassword"
-            }
+            response = client.patch(
+                self.parametrize_endpoint("some-owner-id"),
+                headers={"Authorization": f"Bearer {token}"},
+                json=self.update_restaurant_owner_payload()
+            )
 
-            response = client.patch(f"/api/users/r/{restaurant_owner}", json=update_payload)
+            assert response.status_code == status.HTTP_403_FORBIDDEN
 
-            assert response.status_code == 422
-            assert "Passwords do not match" in response.json()["detail"][0]["msg"]
+        def test_raises_error_for_nonexistent_restaurant_owner(self, mocked_user_repository):
+            admin = create_test_admin()
+            add_user_to_repository(admin)
+            token = token_for(admin)
+
+            response = client.patch(
+                self.parametrize_endpoint("nonexistent-owner-id"),
+                headers={"Authorization": f"Bearer {token}"},
+                json=self.update_restaurant_owner_payload()
+            )
+
+            assert response.status_code == status.HTTP_404_NOT_FOUND
+
+        def test_raises_error_for_nonexistent_restaurant(self, mocked_user_repository):
+            owner = create_test_restaurant_owner()
+            add_user_to_repository(owner)
+            token = token_for(owner)
+
+            response = client.patch(
+                self.parametrize_endpoint(owner.id),
+                headers={"Authorization": f"Bearer {token}"},
+                json=self.update_restaurant_owner_payload(restaurant_id="nonexistent-restaurant-id")
+            )
+
+            assert response.status_code == status.HTTP_404_NOT_FOUND
+            assert response.json()["detail"] == "Restaurant with id nonexistent-restaurant-id not found."
+
+        def test_rejects_update_with_duplicate_email(self, mocked_user_repository):
+            owner1 = create_test_restaurant_owner(email="owner1@example.com")
+            owner2 = create_test_restaurant_owner(email="owner2@example.com")
+            add_user_to_repository(owner1)
+            add_user_to_repository(owner2)
+            token = token_for(owner2)
+
+            response = client.patch(
+                self.parametrize_endpoint(owner2.id),
+                headers={"Authorization": f"Bearer {token}"},
+                json=self.update_restaurant_owner_payload(email="owner1@example.com")
+            )
+
+            assert response.status_code == status.HTTP_409_CONFLICT
+            assert response.json()["detail"] == f"User with email {owner1.email} already exists."
+
+        @pytest.mark.parametrize(
+            "invalid_payload",
+            [
+                {"password": "newpassword", "confirm_password": "differentpassword"},
+                {"password": "newpassword"},
+                {"email": "invalid-email-format"},
+                {"first_name": ""},
+                {"last_name": ""},
+            ]
+        )
+        def test_rejects_invalid_payload(self,invalid_payload, mocked_user_repository):
+            owner = create_test_restaurant_owner()
+            add_user_to_repository(owner)
+            token = token_for(owner)
+
+            response = client.patch(
+                self.parametrize_endpoint(owner.id),
+                headers={"Authorization": f"Bearer {token}"},
+                json=invalid_payload
+            )
+
+            assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+        @pytest.mark.parametrize(
+            "role",
+            ["customer", "admin"]
+        )
+        def test_rejects_update_for_wrong_role(self, role, mocked_user_repository):
+            user = create_user_with_role(role)
+            add_user_to_repository(user)    
+
+            admin = create_test_admin(email="admin@example.com")
+            add_user_to_repository(admin)
+            token = token_for(admin)
+
+            response = client.patch(
+                self.parametrize_endpoint(user.id),
+                headers={"Authorization": f"Bearer {token}"},
+                json=self.update_restaurant_owner_payload(email="newemail@example.com")
+            )
+
+            assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
