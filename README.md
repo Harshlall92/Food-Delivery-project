@@ -302,7 +302,9 @@ Endpoints for user-related operations are available under the `/api/users/` path
   - **Request body** (`CartCreate`): `{ "customer_id": str, "menu_item_id": str, "quantity": int (optional, default 1, must be > 0) }`
   - **Responses:**
     - `201 Created` - Returns the created `Cart` (`id` = customer id, `restaurant_id`, `items`, `subtotal`)
-    - `401 Unauthorized` - The user does not exist, is not a customer, or is not active
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to create a cart (is not a customer)
     - `404 Not Found` - The menu item does not exist
     - `409 Conflict` - The customer already has an active cart
     - `422 Unprocessable Entity` - Invalid request body, or the menu item (or its restaurant) is not active
@@ -312,6 +314,9 @@ Endpoints for user-related operations are available under the `/api/users/` path
   - **Request body:** None
   - **Responses:**
     - `204 No Content` - The cart was deleted (no response body)
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to delete the cart (is not the account owner or an admin)
     - `404 Not Found` - The customer does not have an active cart
 
 - `GET /{customer_id}` - Retrieves the customer's active cart, with the restaurant name, each menu item's name, quantity and price, the total quantity, and the subtotal.
@@ -319,13 +324,19 @@ Endpoints for user-related operations are available under the `/api/users/` path
   - **Request body:** None
   - **Responses:**
     - `200 OK` - Returns a `CartResponse`
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to view the cart (is not the cart owner or an admin)
     - `404 Not Found` - The customer does not have an active cart
 
-- `POST /{customer_id}/items` - Adds a menu item to the customer's cart, or increases its quantity if it is already in the cart.
+- `POST /me` - Adds a menu item to the customer's cart, or increases its quantity if it is already in the cart.
   - **Path parameter:** `customer_id` (string)
   - **Request body** (`CartItemAdd`): `{ "menu_item_id": str, "quantity": int (optional, default 1, must be > 0) }`
   - **Responses:**
     - `200 OK` - Returns the updated `Cart` (`id` = customer id, `restaurant_id`, `items`, `subtotal`)
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to add to the cart (is not the cart owner)
     - `404 Not Found` - The customer does not have an active cart, or the menu item does not exist
     - `422 Unprocessable Entity` - Invalid request body, the menu item is unavailable, or the menu item belongs to a different restaurant than the cart
 
