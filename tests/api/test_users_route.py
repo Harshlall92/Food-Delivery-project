@@ -714,32 +714,47 @@ class TestRestaurantOwnerRoutes:
 
     class TestCreateRestaurantOwnerEndpoint:
 
+        endpoint = "/api/users/r"
+
         def test_create_restaurant_owner_account(self, mocked_user_repository):
             payload = create_user_payload()
 
-            response = client.post("/api/users/r", json=payload)
+            response = client.post(self.endpoint, json=payload)
 
-            assert response.status_code == 201
+            assert response.status_code == status.HTTP_201_CREATED
             assert response.json()["email"] == payload["email"]
 
         def test_create_restaurant_owner_account_duplicate_email(self, mocked_user_repository):
-            payload = create_user_payload()
+            owner = create_test_restaurant_owner(email="test@example.com")
+            add_user_to_repository(owner)
 
-            client.post("/api/users/r", json=payload)
+            payload = create_user_payload(email="test@example.com")
 
-            response = client.post("/api/users/r", json=payload)
+            response = client.post(self.endpoint, json=payload)
 
-            assert response.status_code == 409
+            assert response.status_code == status.HTTP_409_CONFLICT
             assert response.json()["detail"] == f"User with email {payload['email']} already exists."
 
-        def test_create_restaurant_owner_account_invalid_input(self, mocked_user_repository):
+        @pytest.mark.parametrize(
+            "missing_field",
+            ["email", "password", "confirm_password", "first_name", "last_name"]
+        )
+        def test_rejects_missing_payload_fields(self, missing_field, mocked_user_repository):
+            payload = create_user_payload()
+            del payload[missing_field]
+
+            response = client.post(self.endpoint, json=payload)
+
+            assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+        def test_rejects_mismatched_passwords(self, mocked_user_repository):
             payload = create_user_payload(confirm_password="differentpw")
 
-            response = client.post("/api/users/r", json=payload)
+            response = client.post(self.endpoint, json=payload)
 
-            assert response.status_code == 422
+            assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
             assert "Passwords do not match" in response.json()["detail"][0]["msg"] 
-
+            
     class TestUpdateRestaurantOwnerEndpoint:
 
         def test_update_restaurant_owner(self, mocked_user_repository, mocked_restaurant_repository):
