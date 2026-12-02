@@ -20,12 +20,12 @@ from app.services.exceptions import (
     InvalidOrderStatusError,
     OrderNotFoundError
 )
-from tests.util.builders import create_test_admin, create_test_cart, create_test_cart_item, create_test_order, create_test_order_item
+from tests.util.builders import create_test_customer, create_test_restaurant_owner, create_test_admin, create_test_cart, create_test_cart_item, create_test_order, create_test_order_item
 from tests.util.fixtures import (
     cart_repository, menu_item_repository, order_item_repository,
     order_repository, restaurant_repository, user_repository,
 )
-from tests.util.helpers import add_user_to_repository, create_test_customer, create_test_restaurant_owner
+from tests.util.helpers import add_user_to_repository
 
 
 @pytest.fixture
@@ -41,7 +41,7 @@ async def seed_checkout_data(repositories):
     _, _, _, user_repository, restaurant_repository, menu_item_repository = repositories
 
     customer = create_test_customer(email="customer@example.com")
-    inactive_customer = create_test_customer(email="inactive@example.com").model_copy(update={"active": False})
+    inactive_customer = create_test_customer(email="inactive@example.com", active=False)
     owner = create_test_restaurant_owner(email="owner@example.com")
     for user in (customer, inactive_customer, owner):
         await user_repository.add_record(user)
