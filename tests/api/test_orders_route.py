@@ -4,50 +4,109 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.repositories.cart_repository import CartRepository
-from app.repositories.menu_item_repository import MenuItemRepository
 from app.repositories.order_item_repository import OrderItemRepository
-from app.repositories.restaurant_repository import RestaurantRepository
-from app.repositories.user_repository import UserRepository
-from app.schemas.menu_item import MenuItem
-from app.schemas.restaurant import Restaurant
 from app.repositories.order_repository import OrderRepository
-from tests.util.builders import create_test_cart, create_test_cart_item, create_test_order, create_test_order_item
-from tests.util.fixtures import (
-    mocked_cart_repository, mocked_menu_item_repository, mocked_order_item_repository,
-    mocked_order_repository, mocked_restaurant_repository, mocked_user_repository,
-)
-from tests.util.helpers import create_test_customer, create_test_restaurant_owner
+from tests.util.builders import create_test_cart, create_test_cart_item, create_test_menu_item, create_test_order, create_test_order_item, create_test_restaurant, create_test_customer, create_test_restaurant_owner, create_test_admin
+from tests.util.fixtures import mocked_order_repository, choose_repositories
+from tests.util.helpers import add_restaurant_to_repository, add_user_to_repository, add_menu_item_to_repository, add_cart_to_repository, add_order_to_repository
 
 client = TestClient(app)
 
+class OrdersTestEnvironment:
+
+    restaurants = {}
+    menu_items = {}
+    users = {}
+    carts = {}
+    orders = {}
+
+    def __init__(self, *, carts: bool = False, orders: bool = False):
+        self.test_restaurants()
+        self.test_users()
+        if carts:
+            self.test_carts()
+        if orders:
+            self.test_orders()
+            self.test_order_items()
+
+    def test_restaurants(self):
+        self.restaurants["active_restaurant"] = create_test_restaurant(name="active_restaurant", active=True)
+        self.restaurants["inactive_restaurant"] = create_test_restaurant(name="inactive_restaurant", active=False)
+
+        for restaurant in self.restaurants.values():
+            add_restaurant_to_repository(restaurant)
+            self.test_menu_items(restaurant_name=restaurant.name, restaurant_id=restaurant.id)
+
+    def test_menu_items(self, restaurant_name: str, restaurant_id: str):
+        self.menu_items[restaurant_name] = {}
+        self.menu_items[restaurant_name]["available_item_1"] = create_test_menu_item(restaurant_id=restaurant_id, name="Available Item 1", price=10, available=True)
+        self.menu_items[restaurant_name]["available_item_2"] = create_test_menu_item(restaurant_id=restaurant_id, name="Available Item 2", price=5, available=True)
+        self.menu_items[restaurant_name]["unavailable_item"] = create_test_menu_item(restaurant_id=restaurant_id, name="Unavailable Item", price=7, available=False)
+
+        for menu_item in self.menu_items[restaurant_name].values():
+            add_menu_item_to_repository(menu_item)
+
+    def test_users(self):
+        self.users = {}
+        self.users["customer1"] = create_test_customer(email="customer1@example.com", active=True)
+        self.users["customer2"] = create_test_customer(email="customer2@example.com", active=True)
+        self.users["inactive_customer"] = create_test_customer(email="inactive@example.com", active=False)
+        self.users["owner1"] = create_test_restaurant_owner(email="owner1@example.com", restaurant_id=self.restaurants["active_restaurant"].id, active=True)
+        self.users["owner2"] = create_test_restaurant_owner(email="owner2@example.com", restaurant_id=self.restaurants["inactive_restaurant"].id, active=True)
+        self.users["admin"] = create_test_admin(email="admin@example.com")
+
+        for user in self.users.values():
+            add_user_to_repository(user)
+
+    def test_carts(self):
+        self.carts = {}
+        self.carts["customer1_cart"] = create_test_cart(customer_id=self.users["customer1"].id, restaurant_id=self.restaurants["active_restaurant"].id, items=[
+            create_test_cart_item(menu_item_id=self.menu_items["active_restaurant"]["available_item_1"].id, quantity=2, price="10.00"),
+            create_test_cart_item(menu_item_id=self.menu_items["active_restaurant"]["available_item_2"].id, quantity=1, price="5.00"),
+        ])
+
+        for cart in self.carts.values():
+            add_cart_to_repository(cart)
+
+    def test_orders(self):
+        self.orders = {}
+
+        self.orders["customer1_order1"] = create_test_order(customer_id=self.users["customer1"].id, restaurant_id=self.restaurants["active_restaurant"].id, status="pending", total="25.00")
+        self.orders["customer1_order2"] = create_test_order(customer_id=self.users["customer1"].id, restaurant_id=self.restaurants["active_restaurant"].id, status="ready", total="10.00")
+        self.orders["customer2_order1"] = create_test_order(customer_id=self.users["customer2"].id, restaurant_id=self.restaurants["active_restaurant"].id, status="ready", total="15.00")
+        self.orders["customer2_order2"] = create_test_order(customer_id=self.users["customer2"].id, restaurant_id=self.restaurants["inactive_restaurant"].id, status="delivered", total="7.00")
+
+        for order in self.orders.values():
+            add_order_to_repository(order)
+
+    def test_order_items(self):
+        self.order_items = {}
+
+        self.order_items["customer1_order1"] = [
+            create_test_order_item(order_id=self.orders["customer1_order1"].id, menu_item_id=self.menu_items["active_restaurant"]["available_item_1"].id, quantity=2, price_per_item="10.00"),
+            create_test_order_item(order_id=self.orders["customer1_order1"].id, menu_item_id=self.menu_items["active_restaurant"]["available_item_2"].id, quantity=1, price_per_item="5.00"),
+        ]
+        self.order_items["customer1_order2"] = [
+            create_test_order_item(order_id=self.orders["customer1_order2"].id, menu_item_id=self.menu_items["active_restaurant"]["available_item_1"].id, quantity=1, price_per_item="10.00"),
+        ]
+        self.order_items["customer2_order1"] = [
+            create_test_order_item(order_id=self.orders["customer2_order1"].id, menu_item_id=self.menu_items["active_restaurant"]["available_item_2"].id, quantity=3, price_per_item="5.00"),
+        ]
+        self.order_items["customer2_order2"] = [
+            create_test_order_item(order_id=self.orders["customer2_order2"].id, menu_item_id=self.menu_items["inactive_restaurant"]["unavailable_item"].id, quantity=1, price_per_item="7.00"),
+        ]
+
+        for order_items in self.order_items.values():
+            add_order_to_repository(order_items)
 
 @pytest.fixture
-def checkout_setup(mocked_order_repository, mocked_order_item_repository, mocked_cart_repository,
-                   mocked_user_repository, mocked_restaurant_repository, mocked_menu_item_repository):
-    customer = create_test_customer(email="customer@example.com")
-    inactive_customer = create_test_customer(email="inactive@example.com").model_copy(update={"active": False})
-    owner = create_test_restaurant_owner(email="owner@example.com")
-    for user in (customer, inactive_customer, owner):
-        asyncio.run(UserRepository().add_record(user))
+def test_environment(choose_repositories):
+    choose_repositories("all")
 
-    asyncio.run(RestaurantRepository().add_record(Restaurant(id="r1", name="Open", address="1 Main", cuisine="korean")))
-    asyncio.run(RestaurantRepository().add_record(Restaurant(id="r2", name="Closed", address="2 Main", cuisine="thai", active=False)))
-    for menu_item in (
-        MenuItem(id="m1", restaurant_id="r1", name="Pizza", price=5.0),
-        MenuItem(id="m3", restaurant_id="r1", name="Soup", price=4.0, available=False),
-        MenuItem(id="m4", restaurant_id="r2", name="Curry", price=9.0),
-    ):
-        asyncio.run(MenuItemRepository().add_record(menu_item))
+    def _env(*, carts: bool = False, orders: bool = False) -> OrdersTestEnvironment:
+        return OrdersTestEnvironment(carts=carts, orders=orders)
 
-    return {"customer": customer.id, "inactive": inactive_customer.id, "owner": owner.id}
-
-
-def add_cart(customer_id, restaurant_id="r1", menu_item_id="m1", items=None):
-    if items is None:
-        items = [create_test_cart_item(menu_item_id=menu_item_id, quantity=2, price="4.00")]
-    asyncio.run(CartRepository().add_record(create_test_cart(customer_id=customer_id, restaurant_id=restaurant_id, items=items)))
-
+    return _env
 
 class TestCheckoutEndpoint:
 
