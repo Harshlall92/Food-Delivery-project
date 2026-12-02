@@ -454,6 +454,59 @@ class TestUpdateMyRestaurantEndpoint:
         assert response_data["address"] == restaurant.address
         assert response_data["cuisine"] == restaurant.cuisine
 
+class TestGetRestaurantByIdEndpoint:
+
+    def parameterize_endpoint(self, restaurant_id: str):
+        return f"/api/restaurants/{restaurant_id}"
+
+    @pytest.mark.parametrize(
+        "role",
+        ["customer", "admin"]
+    )
+    def test_allows_correct_active_user_and_returns_restaurant(self, role):
+        restaurant = create_test_restaurant()
+        add_restaurant_to_repository(restaurant)
+
+        user = create_user_with_role(role=role, active=True)
+        add_user_to_repository(user)
+
+
+        response = client.get(
+            self.parameterize_endpoint(restaurant.id),
+            headers=auth_header(user)
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        response_data = response.json()
+        assert response_data["id"] == restaurant.id
+
+    def test_rejects_wrong_role_user(self):
+        #Note: Restaurant owners should use the /me endpoint to get their own restaurant, so they should not be able to access this endpoint for other restaurants.
+        #This includes getting their own restaurant by ID, which should be done through the /me endpoint.
+
+        user = create_test_restaurant_owner()
+        add_user_to_repository(user)
+        restaurant = create_test_restaurant()
+        add_restaurant_to_repository(restaurant)
+
+        response = client.get(
+            self.parameterize_endpoint(restaurant.id),
+            headers=auth_header(user)
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        
+    def test_raises_error_if_restaurant_not_found(self):
+        user = create_user_with_role(role="customer", active=True)
+        add_user_to_repository(user)
+
+        response = client.get(
+            self.parameterize_endpoint("non-existent-id"),
+            headers=auth_header(user)
+        )
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
 class TestUpdateRestaurantByIdEndpoint:
 
     endpoint = "/api/restaurants/"
