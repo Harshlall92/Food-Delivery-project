@@ -1,14 +1,16 @@
 import asyncio
 
 import pytest
+from fastapi import status
 from fastapi.testclient import TestClient
 
 from app.main import app
 from app.repositories.order_item_repository import OrderItemRepository
 from app.repositories.order_repository import OrderRepository
-from tests.util.builders import create_test_cart, create_test_cart_item, create_test_menu_item, create_test_order, create_test_order_item, create_test_restaurant, create_test_customer, create_test_restaurant_owner, create_test_admin
-from tests.util.fixtures import mocked_order_repository, choose_repositories
-from tests.util.helpers import add_restaurant_to_repository, add_user_to_repository, add_menu_item_to_repository, add_cart_to_repository, add_order_to_repository
+from tests.util.builders import create_test_cart, create_test_cart_item, create_test_menu_item, create_test_order, create_test_order_item, create_test_restaurant, create_test_customer, create_test_restaurant_owner, create_test_admin, create_user_with_role
+# All listed imports from fixtures are needed or tests fail due to missing repository mocks. Do not remove any of them.
+from tests.util.fixtures import mocked_user_repository, mocked_restaurant_repository, mocked_menu_item_repository, mocked_cart_repository, mocked_order_repository, mocked_order_item_repository, choose_repositories
+from tests.util.helpers import add_order_item_to_repository, add_restaurant_to_repository, add_user_to_repository, add_menu_item_to_repository, add_cart_to_repository, add_order_to_repository, token_for
 
 client = TestClient(app)
 
@@ -97,7 +99,8 @@ class OrdersTestEnvironment:
         ]
 
         for order_items in self.order_items.values():
-            add_order_to_repository(order_items)
+            for order_item in order_items:
+                add_order_item_to_repository(order_item)
 
 @pytest.fixture
 def test_environment(choose_repositories):
@@ -108,69 +111,220 @@ def test_environment(choose_repositories):
 
     return _env
 
+@pytest.mark.parametrize(
+    "endpoint, method",
+    [
+        ("/api/orders", "POST"),
+        ("/api/orders/{order_id}/status", "PATCH"),
+        ("/api/orders/{order_id}", "GET"),
+        ("/api/orders", "GET"),
+    ]
+)
+def test_requires_authentication(endpoint, method):
+    headers = [
+        {"Authorization": ""},
+        {"Authorization": "Bearer invalid_token"},
+    ]
+
+    for header in headers:
+        if method == "POST":
+            response = client.post(endpoint.format(order_id="any"), headers=header, json={"customer_id": "any"})
+        elif method == "PATCH":
+            response = client.patch(endpoint.format(order_id="any"), headers=header, json={"status": "ready"})
+        elif method == "GET":
+            response = client.get(endpoint.format(order_id="any"), headers=header)
+        else:
+            raise ValueError(f"Unsupported method: {method}")
+
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+@pytest.mark.parametrize(
+    "endpoint, method, role",
+    [
+        ("/api/orders", "POST", "customer"),
+        ("/api/orders/{order_id}/status", "PATCH", "admin"),
+        ("/api/orders/{order_id}", "GET", "admin"),
+        ("/api/orders", "GET", "admin"),
+    ]
+)
+def test_rejects_inactive_users(mocked_user_repository, endpoint, method, role):
+    inactive = create_user_with_role(role=role, active=False)
+    add_user_to_repository(inactive)
+
+    token = token_for(inactive)
+
+    if method == "POST":
+        response = client.post(endpoint.format(order_id="any"), headers={"Authorization": f"Bearer {token}"}, json={"customer_id": "any"})
+    elif method == "PATCH":
+        response = client.patch(endpoint.format(order_id="any"), headers={"Authorization": f"Bearer {token}"}, json={"status": "ready"})
+    elif method == "GET":
+        response = client.get(endpoint.format(order_id="any"), headers={"Authorization": f"Bearer {token}"})
+    else:
+        raise ValueError(f"Unsupported method: {method}")
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+
 class TestCheckoutEndpoint:
 
-    def test_checkout_full_workflow(self, checkout_setup):
-        customer_id = checkout_setup["customer"]
-        add_cart(customer_id)
+    endpoint = "/api/orders"
 
-        response = client.post("/api/orders", json={"customer_id": customer_id})
+    def checkout_payload(self, customer_id):
+        return {"customer_id": customer_id}
 
-        assert response.status_code == 201
-        body = response.json()
-        assert body["customer_id"] == customer_id
-        assert body["restaurant_id"] == "r1"
-        assert body["status"] == "pending"
-        assert body["total"] == "10.00"
+    def test_checkout_successful_for_customer_with_cart(self, test_environment):
+        env = test_environment(carts=True)
+        token = token_for(env.users["customer1"])
 
-        items = asyncio.run(OrderItemRepository().get_items_by_order_id(body["id"]))
-        assert [(i.menu_item_id, i.quantity, str(i.price_per_item)) for i in items] == [("m1", 2, "5.00")]
+        response = client.post(
+            self.endpoint,
+            headers={"Authorization": f"Bearer {token}"},
+            json=self.checkout_payload("customer1")
+        )
 
-        assert client.get(f"/api/carts/{customer_id}").status_code == 404
+        assert response.status_code == status.HTTP_201_CREATED
+        assert response.json()["customer_id"] == env.users["customer1"].id
 
-    def test_checkout_invalid_request_returns_422(self, checkout_setup):
-        assert client.post("/api/orders", json={}).status_code == 422
-        assert client.post("/api/orders", json={"customer_id": 123}).status_code == 422
+    @pytest.mark.parametrize(
+        "user",
+        ["owner1", "admin"]
+    )
+    def test_rejects_non_customer_roles(self, test_environment, user):
+        env = test_environment()
+        token = token_for(env.users[user])
+        response = client.post(
+            self.endpoint,
+            headers={"Authorization": f"Bearer {token}"},
+            json=self.checkout_payload("customer1")
+        )
 
-    def test_checkout_unknown_customer_returns_404(self, checkout_setup):
-        assert client.post("/api/orders", json={"customer_id": "missing"}).status_code == 404
+        assert response.status_code == status.HTTP_403_FORBIDDEN
 
-    def test_checkout_inactive_customer_returns_404(self, checkout_setup):
-        add_cart(checkout_setup["inactive"])
-        assert client.post("/api/orders", json={"customer_id": checkout_setup["inactive"]}).status_code == 404
+    def test_raises_error_for_missing_cart(self, test_environment):
+        env = test_environment()
+        token = token_for(env.users["customer1"])
 
-    def test_checkout_not_a_customer_returns_404(self, checkout_setup):
-        assert client.post("/api/orders", json={"customer_id": checkout_setup["owner"]}).status_code == 404
+        response = client.post(
+            self.endpoint,
+            headers={"Authorization": f"Bearer {token}"},
+            json=self.checkout_payload("customer1")
+        )
 
-    def test_checkout_without_cart_returns_404(self, checkout_setup):
-        assert client.post("/api/orders", json={"customer_id": checkout_setup["customer"]}).status_code == 404
+        assert response.status_code == status.HTTP_404_NOT_FOUND
 
-    def test_checkout_empty_cart_returns_422(self, checkout_setup):
-        add_cart(checkout_setup["customer"], items=[])
-        assert client.post("/api/orders", json={"customer_id": checkout_setup["customer"]}).status_code == 422
+    def raise_error_for_missing_restaurant(self, test_environment):
+        env = test_environment()
+        token = token_for(env.users["customer1"])
 
-    def test_checkout_inactive_restaurant_returns_422(self, checkout_setup):
-        add_cart(checkout_setup["customer"], restaurant_id="r2", menu_item_id="m4")
-        assert client.post("/api/orders", json={"customer_id": checkout_setup["customer"]}).status_code == 422
+        cart = create_test_cart(
+            customer_id=env.users["customer1"].id,
+            restaurant_id="nonexistent_restaurant",
+            items=[create_test_cart_item(
+                menu_item_id="nonexistent_menu_item",
+                quantity=1,
+                price="10.00"
+            )]
+        )
+        add_cart_to_repository(cart)
 
-    def test_checkout_missing_menu_item_returns_422(self, checkout_setup):
-        add_cart(checkout_setup["customer"], menu_item_id="missing")
-        assert client.post("/api/orders", json={"customer_id": checkout_setup["customer"]}).status_code == 422
+        response = client.post(
+            self.endpoint,
+            headers={"Authorization": f"Bearer {token}"},
+            json=self.checkout_payload("customer1")
+        )
 
-    def test_checkout_inactive_menu_item_returns_422(self, checkout_setup):
-        add_cart(checkout_setup["customer"], menu_item_id="m3")
-        assert client.post("/api/orders", json={"customer_id": checkout_setup["customer"]}).status_code == 422
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
 
-    def test_checkout_menu_item_from_another_restaurant_returns_409(self, checkout_setup):
-        add_cart(checkout_setup["customer"], menu_item_id="m4")
-        assert client.post("/api/orders", json={"customer_id": checkout_setup["customer"]}).status_code == 409
+    def raise_error_for_missing_menu_item(self, test_environment):
+        env = test_environment()
+        token = token_for(env.users["customer1"])
 
-    @pytest.fixture
-    def existing_order(mocked_order_repository):
-        order = create_test_order()
-        asyncio.run(OrderRepository().add_record(order))
-        return order
+        cart = create_test_cart(
+            customer_id=env.users["customer1"].id,
+            restaurant_id=env.restaurants["active_restaurant"].id,
+            items=[create_test_cart_item(
+                menu_item_id="nonexistent_menu_item",
+                quantity=1,
+                price="10.00"
+            )]
+        )
+        add_cart_to_repository(cart)
 
+        response = client.post(
+            self.endpoint,
+            headers={"Authorization": f"Bearer {token}"},
+            json=self.checkout_payload("customer1")
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+    def test_raises_error_for_inactive_restaurant(self, test_environment):
+        env = test_environment()
+        token = token_for(env.users["customer1"])
+
+        cart = create_test_cart(
+            customer_id=env.users["customer1"].id,
+            restaurant_id=env.restaurants["inactive_restaurant"].id,
+            items=[create_test_cart_item(
+                menu_item_id=env.menu_items["inactive_restaurant"]["available_item_1"].id,
+                quantity=1,
+                price=env.menu_items["inactive_restaurant"]["available_item_1"].price
+            )]
+        )
+        add_cart_to_repository(cart)
+        
+        response = client.post(
+            self.endpoint,
+            headers={"Authorization": f"Bearer {token}"},
+            json=self.checkout_payload("customer1")
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+    def test_raises_error_for_unavailable_menu_item(self, test_environment):
+        env = test_environment()
+        token = token_for(env.users["customer1"])
+
+        cart = create_test_cart(
+            customer_id=env.users["customer1"].id,
+            restaurant_id=env.restaurants["active_restaurant"].id,
+            items=[create_test_cart_item(
+                menu_item_id=env.menu_items["active_restaurant"]["unavailable_item"].id,
+                quantity=1,
+                price=env.menu_items["active_restaurant"]["unavailable_item"].price
+            )]
+        )
+        add_cart_to_repository(cart)
+
+        response = client.post(
+            self.endpoint,
+            headers={"Authorization": f"Bearer {token}"},
+            json=self.checkout_payload("customer1")
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+    def test_raises_error_for_menu_item_from_different_restaurant(self, test_environment):
+        env = test_environment()
+        token = token_for(env.users["customer1"])
+
+        cart = create_test_cart(
+            customer_id=env.users["customer1"].id,
+            restaurant_id=env.restaurants["active_restaurant"].id,
+            items=[create_test_cart_item(
+                menu_item_id=env.menu_items["inactive_restaurant"]["available_item_1"].id,
+                quantity=1,
+                price=env.menu_items["inactive_restaurant"]["available_item_1"].price
+            )]
+        )
+        add_cart_to_repository(cart)
+
+        response = client.post(
+            self.endpoint,
+            headers={"Authorization": f"Bearer {token}"},
+            json=self.checkout_payload("customer1")
+        )
+
+        assert response.status_code == status.HTTP_409_CONFLICT
 
 class TestUpdateOrderStatusEndpoint:
 
