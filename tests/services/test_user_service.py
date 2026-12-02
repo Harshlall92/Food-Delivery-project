@@ -4,7 +4,7 @@ from app.schemas.restaurant import Restaurant
 from app.services.exceptions import ItemNotFoundError, DuplicateItemError, InvalidCredentialsError
 from app.schemas.user import Customer, UserCreate, UserUpdate
 from app.services.user_service import *
-from tests.util.helpers import create_test_customer, create_test_restaurant_owner
+from tests.util.builders import create_test_customer, create_test_restaurant_owner
 from tests.util.fixtures import *
 
 class TestCreateCustomerAccount:
