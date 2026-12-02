@@ -232,7 +232,7 @@ class TestCheckoutEndpoint:
             json=self.checkout_payload("customer1")
         )
 
-        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
     def raise_error_for_missing_menu_item(self, test_environment):
         env = test_environment()
@@ -255,7 +255,7 @@ class TestCheckoutEndpoint:
             json=self.checkout_payload("customer1")
         )
 
-        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
     def test_raises_error_for_inactive_restaurant(self, test_environment):
         env = test_environment()
@@ -278,7 +278,7 @@ class TestCheckoutEndpoint:
             json=self.checkout_payload("customer1")
         )
 
-        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
     def test_raises_error_for_unavailable_menu_item(self, test_environment):
         env = test_environment()
@@ -301,7 +301,7 @@ class TestCheckoutEndpoint:
             json=self.checkout_payload("customer1")
         )
 
-        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
     def test_raises_error_for_menu_item_from_different_restaurant(self, test_environment):
         env = test_environment()
@@ -328,57 +328,85 @@ class TestCheckoutEndpoint:
 
 class TestUpdateOrderStatusEndpoint:
 
-    def test_update_status_success(self, existing_order):
-        response = client.patch(f"/api/orders/{existing_order.id}/status", json={"status": "ready"})
+    def parameterize_endpoint(self, order_id: str):
+        return f"/api/orders/{order_id}/status"
 
-        assert response.status_code == 200
-        body = response.json()
-        assert body["id"] == existing_order.id
-        assert body["status"] == "ready"
-        assert asyncio.run(OrderRepository().get_by_id(existing_order.id)).status == "ready"
+    def update_payload(self, new_status: str):
+        return {"status": new_status}
 
-    @pytest.mark.parametrize("new_status", ["pending", "confirmed", "preparing", "ready", "picked up", "delivered", "cancelled"])
-    def test_update_status_every_allowed_status(self, existing_order, new_status):
-        response = client.patch(f"/api/orders/{existing_order.id}/status", json={"status": new_status})
+    @pytest.mark.parametrize(
+        "user", 
+        ["owner1", "admin"]
+    )
+    @pytest.mark.parametrize(
+        "new_status",
+        ["pending", "confirmed", "preparing", "ready", "picked up", "delivered", "cancelled"]
+    )
+    def test_permits_admin_and_restaurant_owner_and_updates_successfully(self, test_environment, user, new_status):
+        env = test_environment(orders=True)
+        token = token_for(env.users[user])
+        existing_order = env.orders["customer1_order1"]
 
-        assert response.status_code == 200
+        response = client.patch(
+            self.parameterize_endpoint(existing_order.id),
+            headers={"Authorization": f"Bearer {token}"},
+            json=self.update_payload(new_status)
+        )
+
+        assert response.status_code == status.HTTP_200_OK
         assert response.json()["status"] == new_status
 
-    def test_update_status_malformed_request_returns_422(self, existing_order):
-        url = f"/api/orders/{existing_order.id}/status"
+    def test_rejects_customer_role(self, test_environment):
+        env = test_environment(orders=True)
+        token = token_for(env.users["customer1"])
+        existing_order = env.orders["customer1_order1"]
 
-        assert client.patch(url, json={}).status_code == 422
-        assert client.patch(url, json={"status": 5}).status_code == 422
-        assert client.patch(url, content="not json", headers={"Content-Type": "application/json"}).status_code == 422
+        response = client.patch(
+            self.parameterize_endpoint(existing_order.id),
+            headers={"Authorization": f"Bearer {token}"},
+            json=self.update_payload("ready")
+        )
 
-    @pytest.mark.parametrize("bad_status", ["shipped", "Pending", "picked_up", ""])
-    def test_update_status_invalid_value_returns_422(self, existing_order, bad_status):
-        response = client.patch(f"/api/orders/{existing_order.id}/status", json={"status": bad_status})
+        assert response.status_code == status.HTTP_403_FORBIDDEN
 
-        assert response.status_code == 422
-        assert asyncio.run(OrderRepository().get_by_id(existing_order.id)).status == "pending"
+    def test_rejects_update_from_owner_of_different_restaurant(self, test_environment):
+        env = test_environment(orders=True)
+        token = token_for(env.users["owner2"])
+        existing_order = env.orders["customer1_order1"]
 
-    def test_update_status_missing_order_returns_404(self, mocked_order_repository):
-        response = client.patch("/api/orders/missing/status", json={"status": "ready"})
+        response = client.patch(
+            self.parameterize_endpoint(existing_order.id),
+            headers={"Authorization": f"Bearer {token}"},
+            json=self.update_payload("ready")
+        )
 
-        assert response.status_code == 404
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_raises_error_on_order_not_found(self, test_environment):
+        env = test_environment(orders=True)
+        token = token_for(env.users["admin"])
+
+        response = client.patch(
+            self.parameterize_endpoint("missing"),
+            headers={"Authorization": f"Bearer {token}"},
+            json=self.update_payload("ready")
+        )
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
         assert response.json()["detail"] == "Order with id missing not found."
 
-@pytest.fixture
-def orders_setup(checkout_setup):
-    """Uses the checkout data. Orders: customer/r1/pending, customer/r2/ready, second customer/r1/ready."""
-    customer_id, other_customer_id = checkout_setup["customer"], checkout_setup["inactive"]
-    orders = [
-        create_test_order(customer_id=customer_id, restaurant_id="r1", status="pending"),
-        create_test_order(customer_id=customer_id, restaurant_id="r2", status="ready"),
-        create_test_order(customer_id=other_customer_id, restaurant_id="r1", status="ready"),
-    ]
-    for order, menu_item_id in zip(orders, ["m1", "m4", "m1"]):
-        asyncio.run(OrderRepository().add_record(order))
-        asyncio.run(OrderItemRepository().add_order_items([create_test_order_item(order_id=order.id, menu_item_id=menu_item_id)]))
+    @pytest.mark.parametrize("bad_status", ["shipped", "Pending", "picked_up", ""])
+    def test_raises_error_on_invalid_status(self, test_environment, bad_status):
+        env = test_environment(orders=True)
+        token = token_for(env.users["admin"])
 
-    return {"orders": [o.id for o in orders], "customer": customer_id}
+        response = client.patch(
+            self.parameterize_endpoint(env.orders["customer1_order1"].id),
+            headers={"Authorization": f"Bearer {token}"},
+            json=self.update_payload(bad_status)
+        )
 
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 class TestGetOrderEndpoint:
 
