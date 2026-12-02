@@ -1,6 +1,7 @@
 import pytest
 
-from tests.util.helpers import create_user_file, create_user_repository, create_test_customer
+from tests.util.helpers import create_user_file, create_user_repository
+from tests.util.builders import create_test_customer
 
 @pytest.fixture
 def anyio_backend():
@@ -18,7 +19,7 @@ def repository(tmp_path):
 
 @pytest.mark.anyio
 async def test_contains_email_returns_true_for_existing_email(repository):
-    assert await repository.contains_email("test@example.com")
+    assert await repository.contains_email("customer@example.com")
 
 @pytest.mark.anyio
 async def test_contains_email_returns_false_for_non_existing_email(repository):
