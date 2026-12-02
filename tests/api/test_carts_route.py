@@ -6,11 +6,8 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.repositories.cart_repository import CartRepository
 from tests.util.builders import create_test_admin, create_test_cart, create_test_cart_item, create_test_restaurant, create_test_menu_item, create_user_with_role, create_test_customer, create_test_restaurant_owner
-from tests.util.fixtures import (
-    mocked_cart_repository, mocked_menu_item_repository,
-    mocked_restaurant_repository, mocked_user_repository,
-)
-from tests.util.helpers import add_cart_to_repository, add_restaurant_to_repository, add_menu_item_to_repository, add_user_to_repository, token_for
+from tests.util.fixtures import *
+from tests.util.helpers import add_cart_to_repository, add_restaurant_to_repository, add_menu_item_to_repository, add_user_to_repository, auth_header
 
 client = TestClient(app)
 
@@ -29,8 +26,9 @@ class CartTestEnvironment:
         for item in (self.available_item_1, self.available_item_2, self.unavailable_item, self.item_in_inactive_restaurant):
             add_menu_item_to_repository(item)
 
-@pytest.fixture()
-def setup_test(mocked_user_repository, mocked_cart_repository, mocked_menu_item_repository, mocked_restaurant_repository):
+@pytest.fixture(autouse=True)
+def setup_test(choose_repositories):
+    choose_repositories("cart", "menu_item", "restaurant", "user")
     return CartTestEnvironment()
 
 def cart_item_add_payload(menu_item_id: str, *, quantity: int = 1):
@@ -39,22 +37,60 @@ def cart_item_add_payload(menu_item_id: str, *, quantity: int = 1):
         "quantity": quantity
     }
 
+@pytest.mark.parametrize(
+    "authorization_header",
+    [None, "", "Bearer invalid-token"]
+)
+@pytest.mark.parametrize(
+    "endpoint, method",
+    [
+        ("/api/carts", "POST"),
+        ("/api/carts/me", "POST"),
+        ("/api/carts/some-customer-id", "GET"),
+        ("/api/carts/some-customer-id", "DELETE"),
+    ]
+)
+def test_requires_authentication_for_cart_endpoints(endpoint, method, authorization_header):
+    if method == "POST":
+        response = client.post(endpoint, headers={"Authorization": authorization_header} if authorization_header else None, json=cart_item_add_payload(menu_item_id="some-menu-item-id"))
+    elif method == "GET":
+        response = client.get(endpoint, headers={"Authorization": authorization_header} if authorization_header else None)
+    elif method == "DELETE":
+        response = client.delete(endpoint, headers={"Authorization": authorization_header} if authorization_header else None)
+    else:
+        pytest.fail(f"Unsupported method: {method}")
+
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+@pytest.mark.parametrize(
+    "endpoint, method",
+    [
+        ("/api/carts", "POST"),
+        ("/api/carts/me", "POST"),
+        ("/api/carts/some-customer-id", "GET"),
+        ("/api/carts/some-customer-id", "DELETE"),
+    ]
+)
+def test_authenticated_endpoints_require_active_user(setup_test, endpoint, method):
+    inactive_customer = create_test_customer(active=False)
+    add_user_to_repository(inactive_customer)
+
+    if method == "POST":
+        response = client.post(endpoint, headers=auth_header(inactive_customer), json=cart_item_add_payload(menu_item_id="some-menu-item-id"))
+    elif method == "GET":
+        response = client.get(endpoint, headers=auth_header(inactive_customer))
+    elif method == "DELETE":
+        response = client.delete(endpoint, headers=auth_header(inactive_customer))
+    else:
+        pytest.fail(f"Unsupported method: {method}")
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+
 class TestDeleteCartEndpoint:
 
     def parametrize_endpoint(self, customer_id):
         return f"/api/carts/{customer_id}"
-
-    @pytest.mark.parametrize(
-        "authorization_header",
-        ["", "Bearer invalid-token"]
-    )
-    def test_requires_authentication(self, authorization_header):
-        response = client.delete(
-            self.parametrize_endpoint("some-customer-id"),
-            headers={"Authorization": authorization_header}
-        )
-
-        assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
     def test_permits_correct_customer_and_deletes_cart(self, setup_test):
         customer = create_test_customer()
@@ -67,11 +103,9 @@ class TestDeleteCartEndpoint:
         )
         add_cart_to_repository(cart)
 
-        token = token_for(customer)
-
         response = client.delete(
             self.parametrize_endpoint(customer.id),
-            headers={"Authorization": f"Bearer {token}"}
+            headers=auth_header(customer)
         )
 
         assert response.status_code == status.HTTP_204_NO_CONTENT
@@ -92,11 +126,9 @@ class TestDeleteCartEndpoint:
         )
         add_cart_to_repository(cart)
 
-        token = token_for(admin_user)
-
         response = client.delete(
             self.parametrize_endpoint(customer.id),
-            headers={"Authorization": f"Bearer {token}"}
+            headers=auth_header(admin_user)
         )
 
         assert response.status_code == status.HTTP_204_NO_CONTENT
@@ -109,37 +141,20 @@ class TestDeleteCartEndpoint:
         add_user_to_repository(customer1)
         add_user_to_repository(customer2)
 
-        token = token_for(customer2)
-
         response = client.delete(
             self.parametrize_endpoint(customer1.id),
-            headers={"Authorization": f"Bearer {token}"}
+            headers=auth_header(customer2)
         )
 
         assert response.status_code == status.HTTP_403_FORBIDDEN
-
-    def test_rejects_inactive_user(self, setup_test):
-        inactive_customer = create_test_customer(active=False)
-        add_user_to_repository(inactive_customer)
-
-        token = token_for(inactive_customer)
-
-        response = client.delete(
-            self.parametrize_endpoint(inactive_customer.id),
-            headers={"Authorization": f"Bearer {token}"}
-        )
-
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
 
     def test_rejects_incorrect_role(self, setup_test):
         owner = create_test_restaurant_owner()
         add_user_to_repository(owner)
 
-        token = token_for(owner)
-
         response = client.delete(
             self.parametrize_endpoint("some-customer-id"),
-            headers={"Authorization": f"Bearer {token}"}
+            headers=auth_header(owner)
         )
 
         assert response.status_code == status.HTTP_403_FORBIDDEN
@@ -148,11 +163,9 @@ class TestDeleteCartEndpoint:
         customer = create_test_customer()
         add_user_to_repository(customer)
 
-        token = token_for(customer)
-
         response = client.delete(
             self.parametrize_endpoint(customer.id),
-            headers={"Authorization": f"Bearer {token}"}
+            headers=auth_header(customer)
         )
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
@@ -161,27 +174,13 @@ class TestCreateCartEndpoint:
 
     endpoint = "/api/carts"
 
-    @pytest.mark.parametrize(
-        "authorization_header",
-        ["", "Bearer invalid-token"]
-    )
-    def test_requires_authentication(self, authorization_header):
-        response = client.post(
-            self.endpoint,
-            headers={"Authorization": authorization_header},
-            json=cart_item_add_payload(menu_item_id="some-menu-item-id")
-        )
-
-        assert response.status_code == status.HTTP_401_UNAUTHORIZED
-
     def test_permits_customer_role_and_creates_cart(self, setup_test):
         customer = create_test_customer()
         add_user_to_repository(customer)
-        token = token_for(customer)
 
         response = client.post(
             self.endpoint,
-            headers={"Authorization": f"Bearer {token}"},
+            headers=auth_header(customer),
             json=cart_item_add_payload(setup_test.available_item_1.id, quantity=2)
         )
 
@@ -196,37 +195,22 @@ class TestCreateCartEndpoint:
     def test_forbids_non_customer_roles(self, setup_test, role):
         user = create_user_with_role(role)
         add_user_to_repository(user)
-        token = token_for(user)
 
         response = client.post(
             self.endpoint,
-            headers={"Authorization": f"Bearer {token}"},
+            headers=auth_header(user),
             json=cart_item_add_payload(menu_item_id=setup_test.available_item_1.id)
         )
 
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
-    def test_rejects_inactive_customer(self, setup_test):
-        customer = create_test_customer(active=False)
-        add_user_to_repository(customer)
-        token = token_for(customer)
-
-        response = client.post(
-            self.endpoint,
-            headers={"Authorization": f"Bearer {token}"},
-            json=cart_item_add_payload(setup_test.available_item_1.id)
-        )
-
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
-
     def test_rejects_unavailable_menu_item(self, setup_test):
         customer = create_test_customer()
         add_user_to_repository(customer)
-        token = token_for(customer)
 
         response = client.post(
             self.endpoint,
-            headers={"Authorization": f"Bearer {token}"},
+            headers=auth_header(customer),
             json=cart_item_add_payload(setup_test.unavailable_item.id)
         )
 
@@ -236,11 +220,10 @@ class TestCreateCartEndpoint:
     def test_rejects_menu_item_from_inactive_restaurant(self, setup_test):
         customer = create_test_customer()
         add_user_to_repository(customer)
-        token = token_for(customer)
 
         response = client.post(
             self.endpoint,
-            headers={"Authorization": f"Bearer {token}"},
+            headers=auth_header(customer),
             json=cart_item_add_payload(setup_test.item_in_inactive_restaurant.id)
         )
 
@@ -249,11 +232,10 @@ class TestCreateCartEndpoint:
     def test_raises_error_when_menu_item_not_found(self, setup_test):
         customer = create_test_customer()
         add_user_to_repository(customer)
-        token = token_for(customer)
 
         response = client.post(
             self.endpoint,
-            headers={"Authorization": f"Bearer {token}"},
+            headers=auth_header(customer),
             json=cart_item_add_payload("nonexistent-menu-item-id")
         )
 
@@ -270,11 +252,9 @@ class TestCreateCartEndpoint:
         )
         add_cart_to_repository(cart)
         
-        token = token_for(customer)
-
         response = client.post(
             self.endpoint,
-            headers={"Authorization": f"Bearer {token}"},
+            headers=auth_header(customer),
             json=cart_item_add_payload(setup_test.available_item_2.id)
         )
 
@@ -287,11 +267,10 @@ class TestCreateCartEndpoint:
     def test_rejects_invalid_quantity(self, setup_test, invalid_quantity):
         customer = create_test_customer()
         add_user_to_repository(customer)
-        token = token_for(customer)
 
         response = client.post(
             self.endpoint,
-            headers={"Authorization": f"Bearer {token}"},
+            headers=auth_header(customer),
             json=cart_item_add_payload(setup_test.available_item_1.id, quantity=invalid_quantity)
         )
 
@@ -301,18 +280,6 @@ class TestGetCartEndpoint:
 
     def parametrize_endpoint(self, customer_id):
         return f"/api/carts/{customer_id}"
-
-    @pytest.mark.parametrize(
-        "authorization_header",
-        ["", "Bearer invalid-token"]
-    )
-    def test_requires_authentication(self, authorization_header):
-        response = client.get(
-            self.parametrize_endpoint("some-customer-id"),
-            headers={"Authorization": authorization_header}
-        )
-
-        assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
     def test_permits_correct_customer_and_retrieves_cart(self, setup_test):
         customer = create_test_customer()
@@ -325,11 +292,9 @@ class TestGetCartEndpoint:
         )
         add_cart_to_repository(cart)
 
-        token = token_for(customer)
-
         response = client.get(
             self.parametrize_endpoint(customer.id),
-            headers={"Authorization": f"Bearer {token}"}
+            headers=auth_header(customer)
         )
 
         assert response.status_code == status.HTTP_200_OK
@@ -350,11 +315,9 @@ class TestGetCartEndpoint:
         )
         add_cart_to_repository(cart)
 
-        token = token_for(admin_user)
-
         response = client.get(
             self.parametrize_endpoint(customer.id),
-            headers={"Authorization": f"Bearer {token}"}
+            headers=auth_header(admin_user)
         )
 
         assert response.status_code == status.HTTP_200_OK
@@ -373,37 +336,20 @@ class TestGetCartEndpoint:
         )
         add_cart_to_repository(cart)
 
-        token = token_for(customer2)
-
         response = client.get(
             self.parametrize_endpoint(customer1.id),
-            headers={"Authorization": f"Bearer {token}"}
+            headers=auth_header(customer2)
         )
 
         assert response.status_code == status.HTTP_403_FORBIDDEN
-
-    def test_rejects_inactive_user(self, setup_test):
-        inactive_customer = create_test_customer(active=False)
-        add_user_to_repository(inactive_customer)
-
-        token = token_for(inactive_customer)
-
-        response = client.get(
-            self.parametrize_endpoint(inactive_customer.id),
-            headers={"Authorization": f"Bearer {token}"}
-        )
-
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
 
     def test_rejects_incorrect_role(self, setup_test):
         owner = create_test_restaurant_owner()
         add_user_to_repository(owner)
 
-        token = token_for(owner)
-
         response = client.get(
             self.parametrize_endpoint("some-customer-id"),
-            headers={"Authorization": f"Bearer {token}"}
+            headers=auth_header(owner)
         )
 
         assert response.status_code == status.HTTP_403_FORBIDDEN
@@ -412,11 +358,9 @@ class TestGetCartEndpoint:
         customer = create_test_customer()
         add_user_to_repository(customer)
 
-        token = token_for(customer)
-
         response = client.get(
             self.parametrize_endpoint(customer.id),
-            headers={"Authorization": f"Bearer {token}"}
+            headers=auth_header(customer)
         )
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
@@ -424,19 +368,6 @@ class TestGetCartEndpoint:
 class TestAddItemToCartEndpoint:
 
     endpoint = "/api/carts/me"
-
-    @pytest.mark.parametrize(
-        "authorization_header",
-        ["", "Bearer invalid-token"]
-    )
-    def test_requires_authentication(self, authorization_header):
-        response = client.post(
-            self.endpoint,
-            headers={"Authorization": authorization_header},
-            json=cart_item_add_payload(menu_item_id="some-menu-item-id")
-        )
-
-        assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
     def test_permits_customer_role_and_adds_item_to_cart(self, setup_test):
         customer = create_test_customer()
@@ -449,11 +380,9 @@ class TestAddItemToCartEndpoint:
         )
         add_cart_to_repository(cart)
 
-        token = token_for(customer)
-
         response = client.post(
             self.endpoint,
-            headers={"Authorization": f"Bearer {token}"},
+            headers=auth_header(customer),
             json=cart_item_add_payload(setup_test.available_item_2.id)
         )
 
@@ -472,11 +401,9 @@ class TestAddItemToCartEndpoint:
         )
         add_cart_to_repository(cart)
 
-        token = token_for(customer)
-
         response = client.post(
             self.endpoint,
-            headers={"Authorization": f"Bearer {token}"},
+            headers=auth_header(customer),
             json=cart_item_add_payload(setup_test.available_item_1.id, quantity=2)
         )
 
@@ -491,28 +418,14 @@ class TestAddItemToCartEndpoint:
     def test_forbids_non_customer_roles(self, setup_test, role):
         user = create_user_with_role(role)
         add_user_to_repository(user)
-        token = token_for(user)
 
         response = client.post(
             self.endpoint,
-            headers={"Authorization": f"Bearer {token}"},
+            headers=auth_header(user),
             json=cart_item_add_payload(menu_item_id=setup_test.available_item_1.id)
         )
 
         assert response.status_code == status.HTTP_403_FORBIDDEN
-
-    def test_rejects_inactive_customer(self, setup_test):
-        customer = create_test_customer(active=False)
-        add_user_to_repository(customer)
-        token = token_for(customer)
-
-        response = client.post(
-            self.endpoint,
-            headers={"Authorization": f"Bearer {token}"},
-            json=cart_item_add_payload(setup_test.available_item_1.id)
-        )
-
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
 
     def test_rejects_unavailable_menu_item(self, setup_test):
         customer = create_test_customer()
@@ -525,11 +438,9 @@ class TestAddItemToCartEndpoint:
         )
         add_cart_to_repository(cart)
 
-        token = token_for(customer)
-
         response = client.post(
             self.endpoint,
-            headers={"Authorization": f"Bearer {token}"},
+            headers=auth_header(customer),
             json=cart_item_add_payload(setup_test.unavailable_item.id)
         )
 
@@ -539,7 +450,6 @@ class TestAddItemToCartEndpoint:
     def test_rejects_menu_item_from_different_restaurant(self, setup_test):
         customer = create_test_customer()
         add_user_to_repository(customer)
-        token = token_for(customer)
 
         initial_cart = create_test_cart(
             customer_id=customer.id, restaurant_id=setup_test.active_restaurant.id,
@@ -550,7 +460,7 @@ class TestAddItemToCartEndpoint:
 
         response = client.post(
             self.endpoint,
-            headers={"Authorization": f"Bearer {token}"},
+            headers=auth_header(customer),
             json=cart_item_add_payload(setup_test.item_in_inactive_restaurant.id)
         )
 
@@ -559,11 +469,10 @@ class TestAddItemToCartEndpoint:
     def test_raises_error_when_menu_item_not_found(self, setup_test):
         customer = create_test_customer()
         add_user_to_repository(customer)
-        token = token_for(customer)
 
         response = client.post(
             self.endpoint,
-            headers={"Authorization": f"Bearer {token}"},
+            headers=auth_header(customer),
             json=cart_item_add_payload("nonexistent-menu-item-id")
         )
 
@@ -576,11 +485,10 @@ class TestAddItemToCartEndpoint:
     def test_rejects_invalid_quantity(self, setup_test, invalid_quantity):
         customer = create_test_customer()
         add_user_to_repository(customer)
-        token = token_for(customer)
 
         response = client.post(
             self.endpoint,
-            headers={"Authorization": f"Bearer {token}"},
+            headers=auth_header(customer),
             json=cart_item_add_payload(setup_test.available_item_1.id, quantity=invalid_quantity)
         )
 
