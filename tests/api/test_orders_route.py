@@ -1,16 +1,11 @@
-import asyncio
-
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.repositories.order_item_repository import OrderItemRepository
-from app.repositories.order_repository import OrderRepository
-from tests.util.builders import create_test_cart, create_test_cart_item, create_test_menu_item, create_test_order, create_test_order_item, create_test_restaurant, create_test_customer, create_test_restaurant_owner, create_test_admin, create_user_with_role
-# All listed imports from fixtures are needed or tests fail due to missing repository mocks. Do not remove any of them.
-from tests.util.fixtures import mocked_user_repository, mocked_restaurant_repository, mocked_menu_item_repository, mocked_cart_repository, mocked_order_repository, mocked_order_item_repository, choose_repositories
-from tests.util.helpers import add_order_item_to_repository, add_restaurant_to_repository, add_user_to_repository, add_menu_item_to_repository, add_cart_to_repository, add_order_to_repository, token_for
+from tests.util.builders import *
+from tests.util.fixtures import *
+from tests.util.helpers import add_order_item_to_repository, add_restaurant_to_repository, add_user_to_repository, add_menu_item_to_repository, add_cart_to_repository, add_order_to_repository
 
 client = TestClient(app)
 
@@ -103,14 +98,21 @@ class OrdersTestEnvironment:
                 add_order_item_to_repository(order_item)
 
 @pytest.fixture
-def test_environment(choose_repositories):
-    choose_repositories("all")
+def repository_mocks(choose_repositories):
+    return choose_repositories("all")
+
+@pytest.fixture
+def test_environment(repository_mocks):
 
     def _env(*, carts: bool = False, orders: bool = False) -> OrdersTestEnvironment:
         return OrdersTestEnvironment(carts=carts, orders=orders)
 
     return _env
 
+@pytest.mark.parametrize(
+    "authorization_header",
+    [None, "", "Bearer invalid_token"],
+)
 @pytest.mark.parametrize(
     "endpoint, method",
     [
@@ -120,23 +122,18 @@ def test_environment(choose_repositories):
         ("/api/orders", "GET"),
     ]
 )
-def test_requires_authentication(endpoint, method):
-    headers = [
-        {"Authorization": ""},
-        {"Authorization": "Bearer invalid_token"},
-    ]
+def test_requires_authentication(endpoint, method, authorization_header):
+    header = {"Authorization": authorization_header} if authorization_header else None
+    if method == "POST":
+        response = client.post(endpoint.format(order_id="any"), headers=header, json={"customer_id": "any"})
+    elif method == "PATCH":
+        response = client.patch(endpoint.format(order_id="any"), headers=header, json={"status": "ready"})
+    elif method == "GET":
+        response = client.get(endpoint.format(order_id="any"), headers=header)
+    else:
+        raise ValueError(f"Unsupported method: {method}")
 
-    for header in headers:
-        if method == "POST":
-            response = client.post(endpoint.format(order_id="any"), headers=header, json={"customer_id": "any"})
-        elif method == "PATCH":
-            response = client.patch(endpoint.format(order_id="any"), headers=header, json={"status": "ready"})
-        elif method == "GET":
-            response = client.get(endpoint.format(order_id="any"), headers=header)
-        else:
-            raise ValueError(f"Unsupported method: {method}")
-
-        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 @pytest.mark.parametrize(
     "endpoint, method, role",
@@ -151,14 +148,14 @@ def test_rejects_inactive_users(mocked_user_repository, endpoint, method, role):
     inactive = create_user_with_role(role=role, active=False)
     add_user_to_repository(inactive)
 
-    token = token_for(inactive)
+    header = auth_header(inactive)
 
     if method == "POST":
-        response = client.post(endpoint.format(order_id="any"), headers={"Authorization": f"Bearer {token}"}, json={"customer_id": "any"})
+        response = client.post(endpoint.format(order_id="any"), headers=header, json={"customer_id": "any"})
     elif method == "PATCH":
-        response = client.patch(endpoint.format(order_id="any"), headers={"Authorization": f"Bearer {token}"}, json={"status": "ready"})
+        response = client.patch(endpoint.format(order_id="any"), headers=header, json={"status": "ready"})
     elif method == "GET":
-        response = client.get(endpoint.format(order_id="any"), headers={"Authorization": f"Bearer {token}"})
+        response = client.get(endpoint.format(order_id="any"), headers=header)
     else:
         raise ValueError(f"Unsupported method: {method}")
 
@@ -173,11 +170,10 @@ class TestCheckoutEndpoint:
 
     def test_checkout_successful_for_customer_with_cart(self, test_environment):
         env = test_environment(carts=True)
-        token = token_for(env.users["customer1"])
 
         response = client.post(
             self.endpoint,
-            headers={"Authorization": f"Bearer {token}"},
+            headers=auth_header(env.users["customer1"]),
             json=self.checkout_payload("customer1")
         )
 
@@ -190,10 +186,10 @@ class TestCheckoutEndpoint:
     )
     def test_rejects_non_customer_roles(self, test_environment, user):
         env = test_environment()
-        token = token_for(env.users[user])
+
         response = client.post(
             self.endpoint,
-            headers={"Authorization": f"Bearer {token}"},
+            headers=auth_header(env.users[user]),
             json=self.checkout_payload("customer1")
         )
 
@@ -201,11 +197,10 @@ class TestCheckoutEndpoint:
 
     def test_raises_error_for_missing_cart(self, test_environment):
         env = test_environment()
-        token = token_for(env.users["customer1"])
 
         response = client.post(
             self.endpoint,
-            headers={"Authorization": f"Bearer {token}"},
+            headers=auth_header(env.users["customer1"]),
             json=self.checkout_payload("customer1")
         )
 
@@ -213,7 +208,6 @@ class TestCheckoutEndpoint:
 
     def raise_error_for_missing_restaurant(self, test_environment):
         env = test_environment()
-        token = token_for(env.users["customer1"])
 
         cart = create_test_cart(
             customer_id=env.users["customer1"].id,
@@ -228,7 +222,7 @@ class TestCheckoutEndpoint:
 
         response = client.post(
             self.endpoint,
-            headers={"Authorization": f"Bearer {token}"},
+            headers=auth_header(env.users["customer1"]),
             json=self.checkout_payload("customer1")
         )
 
@@ -236,7 +230,6 @@ class TestCheckoutEndpoint:
 
     def raise_error_for_missing_menu_item(self, test_environment):
         env = test_environment()
-        token = token_for(env.users["customer1"])
 
         cart = create_test_cart(
             customer_id=env.users["customer1"].id,
@@ -251,7 +244,7 @@ class TestCheckoutEndpoint:
 
         response = client.post(
             self.endpoint,
-            headers={"Authorization": f"Bearer {token}"},
+            headers=auth_header(env.users["customer1"]),
             json=self.checkout_payload("customer1")
         )
 
@@ -259,7 +252,6 @@ class TestCheckoutEndpoint:
 
     def test_raises_error_for_inactive_restaurant(self, test_environment):
         env = test_environment()
-        token = token_for(env.users["customer1"])
 
         cart = create_test_cart(
             customer_id=env.users["customer1"].id,
@@ -274,7 +266,7 @@ class TestCheckoutEndpoint:
         
         response = client.post(
             self.endpoint,
-            headers={"Authorization": f"Bearer {token}"},
+            headers=auth_header(env.users["customer1"]),
             json=self.checkout_payload("customer1")
         )
 
@@ -282,7 +274,6 @@ class TestCheckoutEndpoint:
 
     def test_raises_error_for_unavailable_menu_item(self, test_environment):
         env = test_environment()
-        token = token_for(env.users["customer1"])
 
         cart = create_test_cart(
             customer_id=env.users["customer1"].id,
@@ -297,7 +288,7 @@ class TestCheckoutEndpoint:
 
         response = client.post(
             self.endpoint,
-            headers={"Authorization": f"Bearer {token}"},
+            headers=auth_header(env.users["customer1"]),
             json=self.checkout_payload("customer1")
         )
 
@@ -305,7 +296,6 @@ class TestCheckoutEndpoint:
 
     def test_raises_error_for_menu_item_from_different_restaurant(self, test_environment):
         env = test_environment()
-        token = token_for(env.users["customer1"])
 
         cart = create_test_cart(
             customer_id=env.users["customer1"].id,
@@ -320,7 +310,7 @@ class TestCheckoutEndpoint:
 
         response = client.post(
             self.endpoint,
-            headers={"Authorization": f"Bearer {token}"},
+            headers=auth_header(env.users["customer1"]),
             json=self.checkout_payload("customer1")
         )
 
@@ -344,12 +334,11 @@ class TestUpdateOrderStatusEndpoint:
     )
     def test_permits_admin_and_restaurant_owner_and_updates_successfully(self, test_environment, user, new_status):
         env = test_environment(orders=True)
-        token = token_for(env.users[user])
         existing_order = env.orders["customer1_order1"]
 
         response = client.patch(
             self.parameterize_endpoint(existing_order.id),
-            headers={"Authorization": f"Bearer {token}"},
+            headers=auth_header(env.users[user]),
             json=self.update_payload(new_status)
         )
 
@@ -358,12 +347,11 @@ class TestUpdateOrderStatusEndpoint:
 
     def test_rejects_customer_role(self, test_environment):
         env = test_environment(orders=True)
-        token = token_for(env.users["customer1"])
         existing_order = env.orders["customer1_order1"]
 
         response = client.patch(
             self.parameterize_endpoint(existing_order.id),
-            headers={"Authorization": f"Bearer {token}"},
+            headers=auth_header(env.users["customer1"]),
             json=self.update_payload("ready")
         )
 
@@ -371,12 +359,11 @@ class TestUpdateOrderStatusEndpoint:
 
     def test_rejects_update_from_owner_of_different_restaurant(self, test_environment):
         env = test_environment(orders=True)
-        token = token_for(env.users["owner2"])
         existing_order = env.orders["customer1_order1"]
 
         response = client.patch(
             self.parameterize_endpoint(existing_order.id),
-            headers={"Authorization": f"Bearer {token}"},
+            headers=auth_header(env.users["owner2"]),
             json=self.update_payload("ready")
         )
 
@@ -384,11 +371,10 @@ class TestUpdateOrderStatusEndpoint:
 
     def test_raises_error_on_order_not_found(self, test_environment):
         env = test_environment(orders=True)
-        token = token_for(env.users["admin"])
 
         response = client.patch(
             self.parameterize_endpoint("missing"),
-            headers={"Authorization": f"Bearer {token}"},
+            headers=auth_header(env.users["admin"]),
             json=self.update_payload("ready")
         )
 
@@ -398,11 +384,10 @@ class TestUpdateOrderStatusEndpoint:
     @pytest.mark.parametrize("bad_status", ["shipped", "Pending", "picked_up", ""])
     def test_raises_error_on_invalid_status(self, test_environment, bad_status):
         env = test_environment(orders=True)
-        token = token_for(env.users["admin"])
 
         response = client.patch(
             self.parameterize_endpoint(env.orders["customer1_order1"].id),
-            headers={"Authorization": f"Bearer {token}"},
+            headers=auth_header(env.users["admin"]),
             json=self.update_payload(bad_status)
         )
 
@@ -419,12 +404,11 @@ class TestGetOrderEndpoint:
     )
     def test_permits_any_authenticated_user_to_get_order_and_returns_response_model(self, test_environment, user):
         env = test_environment(orders=True)
-        token = token_for(env.users[user])
         existing_order = env.orders["customer1_order1"]
 
         response = client.get(
             self.parameterize_endpoint(existing_order.id),
-            headers={"Authorization": f"Bearer {token}"}
+            headers=auth_header(env.users[user])
         )
 
         assert response.status_code == status.HTTP_200_OK
@@ -435,24 +419,22 @@ class TestGetOrderEndpoint:
 
     def test_rejects_customer_from_different_order(self, test_environment):
         env = test_environment(orders=True)
-        token = token_for(env.users["customer2"])
         existing_order = env.orders["customer1_order1"]
 
         response = client.get(
             self.parameterize_endpoint(existing_order.id),
-            headers={"Authorization": f"Bearer {token}"}
+            headers=auth_header(env.users["customer2"])
         )
 
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
     def test_rejects_owner_from_different_restaurant(self, test_environment):
         env = test_environment(orders=True)
-        token = token_for(env.users["owner2"])
         existing_order = env.orders["customer1_order1"]
 
         response = client.get(
             self.parameterize_endpoint(existing_order.id),
-            headers={"Authorization": f"Bearer {token}"}
+            headers=auth_header(env.users["owner2"])
         )
 
         assert response.status_code == status.HTTP_403_FORBIDDEN
@@ -461,23 +443,21 @@ class TestGetOrderEndpoint:
         env = test_environment(orders=True)
         owner = create_test_restaurant_owner(email="test@example.com", restaurant_id=None)
         add_user_to_repository(owner)
-        token = token_for(owner)
         existing_order = env.orders["customer2_order2"]
 
         response = client.get(
             self.parameterize_endpoint(existing_order.id),
-            headers={"Authorization": f"Bearer {token}"}
+            headers=auth_header(owner)
         )
 
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
     def test_raises_error_on_order_not_found(self, test_environment):
         env = test_environment(orders=True)
-        token = token_for(env.users["admin"])
 
         response = client.get(
             self.parameterize_endpoint("missing"),
-            headers={"Authorization": f"Bearer {token}"}
+            headers=auth_header(env.users["admin"])
         )
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
@@ -499,11 +479,10 @@ class TestListOrdersEndpoint:
     )
     def test_permits_any_authenticated_user_to_list_orders(self, test_environment, user):
         env = test_environment(orders=True)
-        token = token_for(env.users[user])
 
         response = client.get(
             self.parameterize_endpoint(),
-            headers={"Authorization": f"Bearer {token}"}
+            headers=auth_header(env.users[user])
         )
 
         assert response.status_code == status.HTTP_200_OK
@@ -511,11 +490,10 @@ class TestListOrdersEndpoint:
 
     def test_no_matches_returns_empty_list(self, test_environment):
         env = test_environment(orders=True)
-        token = token_for(env.users["admin"])
 
         response = client.get(
             self.parameterize_endpoint(customer_id="nonexistent_customer"),
-            headers={"Authorization": f"Bearer {token}"}
+            headers=auth_header(env.users["admin"])
         )
 
         assert response.status_code == status.HTTP_200_OK
@@ -523,22 +501,20 @@ class TestListOrdersEndpoint:
 
     def test_raises_error_on_query_for_different_customer(self, test_environment):
         env = test_environment(orders=True)
-        token = token_for(env.users["customer2"])
 
         response = client.get(
             self.parameterize_endpoint(customer_id=env.users["customer1"].id),
-            headers={"Authorization": f"Bearer {token}"}
+            headers=auth_header(env.users["customer2"])
         )
 
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
     def test_raises_error_on_query_for_different_restaurant_owner(self, test_environment):
         env = test_environment(orders=True)
-        token = token_for(env.users["owner2"])
 
         response = client.get(
             self.parameterize_endpoint(restaurant_id=env.restaurants["active_restaurant"].id),
-            headers={"Authorization": f"Bearer {token}"}
+            headers=auth_header(env.users["owner2"])
         )
 
         assert response.status_code == status.HTTP_403_FORBIDDEN
@@ -547,22 +523,20 @@ class TestListOrdersEndpoint:
         env = test_environment(orders=True)
         owner = create_test_restaurant_owner(email="owner_without_restaurant@example.com")
         add_user_to_repository(owner)
-        token = token_for(owner)
 
         response = client.get(
             self.parameterize_endpoint(restaurant_id=env.restaurants["active_restaurant"].id),
-            headers={"Authorization": f"Bearer {token}"}
+            headers=auth_header(owner)
         )
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
     @pytest.mark.parametrize("bad_status", ["shipped", "Pending", "picked_up"])
     def test_raises_error_on_invalid_status_parameter(self, test_environment, bad_status):
         env = test_environment(orders=True)
-        token = token_for(env.users["admin"])
 
         response = client.get(
             self.parameterize_endpoint(order_status=bad_status),
-            headers={"Authorization": f"Bearer {token}"}
+            headers=auth_header(env.users["admin"])
         )
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
