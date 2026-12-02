@@ -152,3 +152,15 @@ def add_cart_to_repository(cart):
     Adds a cart to the CartRepository.
     """
     _add_record_to_repository(CartRepository(), cart)
+
+def add_order_to_repository(order):
+    """
+    Adds an order to the OrderRepository.
+    """
+    _add_record_to_repository(OrderRepository(), order)
+
+def add_order_item_to_repository(order_item):
+    """
+    Adds an order item to the OrderItemRepository.
+    """
+    _add_record_to_repository(OrderItemRepository(), order_item)
