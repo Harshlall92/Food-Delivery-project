@@ -348,6 +348,9 @@ Endpoints for user-related operations are available under the `/api/users/` path
   - **Request body** (`OrderCreate`): `{ "customer_id": str }`
   - **Responses:**
     - `201 Created` - Returns the created `Order` (`id`, `customer_id`, `restaurant_id`, `order_date`, `status` = `pending`, `total`)
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to create an order (is not a customer)
     - `404 Not Found` - The customer does not exist, is not an active customer, or has no active cart
     - `409 Conflict` - A cart item belongs to a different restaurant than the cart
     - `422 Unprocessable Entity` - Invalid request body, the cart is empty, or the restaurant or a menu item is missing or inactive
@@ -357,6 +360,9 @@ Endpoints for user-related operations are available under the `/api/users/` path
   - **Request body** (`OrderStatusUpdate`): `{ "status": str }`, one of `pending`, `confirmed`, `preparing`, `ready`, `picked up`, `delivered`, `cancelled`
   - **Responses:**
     - `200 OK` - Returns the updated `Order` (`id`, `customer_id`, `restaurant_id`, `order_date`, `status`, `total`)
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to update the order status (is not the restaurant owner or an admin)
     - `404 Not Found` - The order does not exist
     - `422 Unprocessable Entity` - The status is not an allowed value, or the request body is malformed
 
@@ -365,6 +371,9 @@ Endpoints for user-related operations are available under the `/api/users/` path
   - **Request body:** None
   - **Responses:**
     - `200 OK` - Returns a list of `OrderResponse` (an empty list if no orders match)
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to view the orders in the query (is not the customer, restaurant owner, or an admin)
     - `422 Unprocessable Entity` - A query parameter or status value is invalid
 
 - `GET /{order_id}` - Retrieves an order with its customer name, restaurant name, and items.
@@ -372,6 +381,9 @@ Endpoints for user-related operations are available under the `/api/users/` path
   - **Request body:** None
   - **Responses:**
     - `200 OK` - Returns an `OrderResponse` (`order_id`, `customer_name`, `restaurant_name`, `order_date`, `status`, `total`, `items`)
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to view the order (is not the customer, restaurant owner, or an admin)
     - `404 Not Found` - The order does not exist
 
 ## Representative Data
