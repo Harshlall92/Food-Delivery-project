@@ -72,3 +72,33 @@ def mocked_order_item_repository(tmp_path, monkeypatch):
     order_item_file = create_order_item_file(tmp_path)
 
     monkeypatch.setattr("app.repositories.order_item_repository.FILE_PATH", str(order_item_file))
+
+@pytest.fixture
+def choose_repositories(mocked_user_repository, mocked_restaurant_repository, mocked_cart_repository,
+        mocked_menu_item_repository, mocked_order_repository, mocked_order_item_repository):
+    """
+    This fixture allows tests to choose which repositories to use. 
+    It returns a function that takes a list of repository names and returns the corresponding mocked repositories. 
+    If "all" is passed, it returns all mocked repositories.
+
+    This function should be used in tests where multiple repositories are needed,
+    and it allows for flexibility in choosing which repositories to use for a particular test.
+    
+    Note: When using this fixture, the test must call the returned function with the desired repository names to get the mocked repositories.
+    Just calling the fixture itself will not provide the repositories; it returns a function that must be called with the desired repository names.
+    """
+
+    def _repositories(*name: str):
+        repo_map = {
+            "user": mocked_user_repository,
+            "restaurant": mocked_restaurant_repository,
+            "cart": mocked_cart_repository,
+            "menu_item": mocked_menu_item_repository,
+            "order": mocked_order_repository,
+            "order_item": mocked_order_item_repository,
+        }
+        if any(n == "all" for n in name):
+            return tuple(repo_map.values())
+        return (repo_map[n] for n in name)
+
+    return _repositories 
