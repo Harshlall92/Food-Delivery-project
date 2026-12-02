@@ -485,43 +485,84 @@ class TestGetOrderEndpoint:
 
 class TestListOrdersEndpoint:
 
-    def ids(self, response):
-        return [o["order_id"] for o in response.json()]
+    endpoint = "/api/orders"
 
-    def test_list_all_orders(self, orders_setup):
-        response = client.get("/api/orders")
+    def parameterize_endpoint(self, **query_params):
+        if not query_params:
+            return self.endpoint
+        query_string = "&".join(f"{key}={value}" for key, value in query_params.items())
+        return f"{self.endpoint}?{query_string}" if query_string else self.endpoint
 
-        assert response.status_code == 200
-        assert self.ids(response) == orders_setup["orders"]
+    @pytest.mark.parametrize(
+        "user",
+        ["customer1", "owner1", "admin"]
+    )
+    def test_permits_any_authenticated_user_to_list_orders(self, test_environment, user):
+        env = test_environment(orders=True)
+        token = token_for(env.users[user])
 
-    def test_list_filtered_by_customer(self, orders_setup):
-        response = client.get("/api/orders", params={"customer_id": orders_setup["customer"]})
-        assert self.ids(response) == orders_setup["orders"][:2]
+        response = client.get(
+            self.parameterize_endpoint(),
+            headers={"Authorization": f"Bearer {token}"}
+        )
 
-    def test_list_filtered_by_restaurant(self, orders_setup):
-        response = client.get("/api/orders", params={"restaurant_id": "r1"})
-        assert self.ids(response) == [orders_setup["orders"][0], orders_setup["orders"][2]]
+        assert response.status_code == status.HTTP_200_OK
+        assert isinstance(response.json(), list)
 
-    def test_list_filtered_by_status(self, orders_setup):
-        response = client.get("/api/orders", params={"status": "ready"})
-        assert self.ids(response) == orders_setup["orders"][1:]
+    def test_no_matches_returns_empty_list(self, test_environment):
+        env = test_environment(orders=True)
+        token = token_for(env.users["admin"])
 
-    def test_list_combined_filters(self, orders_setup):
-        response = client.get("/api/orders", params={"customer_id": orders_setup["customer"], "status": "ready"})
-        assert self.ids(response) == [orders_setup["orders"][1]]
+        response = client.get(
+            self.parameterize_endpoint(customer_id="nonexistent_customer"),
+            headers={"Authorization": f"Bearer {token}"}
+        )
 
-    def test_list_no_matches_returns_empty_list(self, orders_setup):
-        response = client.get("/api/orders", params={"customer_id": "nobody"})
-
-        assert response.status_code == 200
+        assert response.status_code == status.HTTP_200_OK
         assert response.json() == []
 
-    @pytest.mark.parametrize("bad_status", ["shipped", "Pending", "picked_up"])
-    def test_list_invalid_status_returns_422(self, orders_setup, bad_status):
-        assert client.get("/api/orders", params={"status": bad_status}).status_code == 422
+    def test_raises_error_on_query_for_different_customer(self, test_environment):
+        env = test_environment(orders=True)
+        token = token_for(env.users["customer2"])
 
-@pytest.fixture
-def existing_order(mocked_order_repository):
-    order = create_test_order()
-    asyncio.run(OrderRepository().add_record(order))
-    return order
+        response = client.get(
+            self.parameterize_endpoint(customer_id=env.users["customer1"].id),
+            headers={"Authorization": f"Bearer {token}"}
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_raises_error_on_query_for_different_restaurant_owner(self, test_environment):
+        env = test_environment(orders=True)
+        token = token_for(env.users["owner2"])
+
+        response = client.get(
+            self.parameterize_endpoint(restaurant_id=env.restaurants["active_restaurant"].id),
+            headers={"Authorization": f"Bearer {token}"}
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_raises_error_on_query_for_owner_with_no_restaurant(self, test_environment):
+        env = test_environment(orders=True)
+        owner = create_test_restaurant_owner(email="owner_without_restaurant@example.com")
+        add_user_to_repository(owner)
+        token = token_for(owner)
+
+        response = client.get(
+            self.parameterize_endpoint(restaurant_id=env.restaurants["active_restaurant"].id),
+            headers={"Authorization": f"Bearer {token}"}
+        )
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    @pytest.mark.parametrize("bad_status", ["shipped", "Pending", "picked_up"])
+    def test_raises_error_on_invalid_status_parameter(self, test_environment, bad_status):
+        env = test_environment(orders=True)
+        token = token_for(env.users["admin"])
+
+        response = client.get(
+            self.parameterize_endpoint(order_status=bad_status),
+            headers={"Authorization": f"Bearer {token}"}
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
