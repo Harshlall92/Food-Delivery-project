@@ -71,38 +71,6 @@ def create_order_item_repository(order_item_file):
     with patch("app.repositories.order_item_repository.FILE_PATH", str(order_item_file)):
         return OrderItemRepository()
 
-def create_test_customer(
-        email = "test@example.com",
-        password = "testpw",
-        first_name = "Test",
-        last_name = "User",
-        addresses = [],
-        payment_method = None
-        ) -> Customer:
-    return Customer(
-        email=email,
-        password=password,
-        first_name=first_name,
-        last_name=last_name,
-        addresses=addresses,
-        payment_method=payment_method
-    )
-
-def create_test_restaurant_owner(
-        email: str = "test@example.com",
-        password: str = "testpw",
-        first_name: str = "Test",
-        last_name: str = "User",
-        restaurant_id: str | None = None
-        ) -> RestaurantOwner:
-    return RestaurantOwner(
-        email=email,
-        password=password,
-        first_name=first_name,
-        last_name=last_name,
-        restaurant_id=restaurant_id
-    )
-
 def credentials(username: str, password: str):
     """
     Creates an instance of OAuth2PasswordRequestForm with the provided username and password.
@@ -122,6 +90,12 @@ def token_for(user: AnyUser, *, secret=None, expires=None) -> str:
         secret or SECRET_KEY,
         algorithm=ALGORITHM
     )
+
+def auth_header(user: AnyUser, *, secret=None, expires=None) -> dict[str, str]:
+    """
+    Generates an authorization header containing a JWT token for the given user.
+    """
+    return {"Authorization": f"Bearer {token_for(user, secret=secret, expires=expires)}"}
 
 def _add_record_to_repository(repository: BaseRepository, record: BaseModel):
     """
