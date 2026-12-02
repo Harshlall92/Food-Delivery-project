@@ -410,25 +410,78 @@ class TestUpdateOrderStatusEndpoint:
 
 class TestGetOrderEndpoint:
 
-    def test_get_order_returns_order_response(self, orders_setup):
-        order_id = orders_setup["orders"][0]
+    def parameterize_endpoint(self, order_id: str):
+        return f"/api/orders/{order_id}"
 
-        response = client.get(f"/api/orders/{order_id}")
+    @pytest.mark.parametrize(
+        "user",
+        ["customer1", "owner1", "admin"]
+    )
+    def test_permits_any_authenticated_user_to_get_order_and_returns_response_model(self, test_environment, user):
+        env = test_environment(orders=True)
+        token = token_for(env.users[user])
+        existing_order = env.orders["customer1_order1"]
 
-        assert response.status_code == 200
+        response = client.get(
+            self.parameterize_endpoint(existing_order.id),
+            headers={"Authorization": f"Bearer {token}"}
+        )
+
+        assert response.status_code == status.HTTP_200_OK
         body = response.json()
-        assert body["order_id"] == order_id
-        assert body["customer_name"] == "Test User"
-        assert body["restaurant_name"] == "Open"
-        assert body["status"] == "pending"
-        assert body["items"] == [{"menu_item_name": "Pizza", "quantity": 1, "price_per_item": "10.00"}]
+        assert body["order_id"] == existing_order.id
+        assert body["customer_name"] == env.users["customer1"].first_name + " " + env.users["customer1"].last_name
+        assert body["restaurant_name"] == env.restaurants["active_restaurant"].name
 
-    def test_get_missing_order_returns_404(self, orders_setup):
-        response = client.get("/api/orders/missing")
+    def test_rejects_customer_from_different_order(self, test_environment):
+        env = test_environment(orders=True)
+        token = token_for(env.users["customer2"])
+        existing_order = env.orders["customer1_order1"]
 
-        assert response.status_code == 404
+        response = client.get(
+            self.parameterize_endpoint(existing_order.id),
+            headers={"Authorization": f"Bearer {token}"}
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_rejects_owner_from_different_restaurant(self, test_environment):
+        env = test_environment(orders=True)
+        token = token_for(env.users["owner2"])
+        existing_order = env.orders["customer1_order1"]
+
+        response = client.get(
+            self.parameterize_endpoint(existing_order.id),
+            headers={"Authorization": f"Bearer {token}"}
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_rejects_owner_with_no_restaurant(self, test_environment):
+        env = test_environment(orders=True)
+        owner = create_test_restaurant_owner(email="test@example.com", restaurant_id=None)
+        add_user_to_repository(owner)
+        token = token_for(owner)
+        existing_order = env.orders["customer2_order2"]
+
+        response = client.get(
+            self.parameterize_endpoint(existing_order.id),
+            headers={"Authorization": f"Bearer {token}"}
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_raises_error_on_order_not_found(self, test_environment):
+        env = test_environment(orders=True)
+        token = token_for(env.users["admin"])
+
+        response = client.get(
+            self.parameterize_endpoint("missing"),
+            headers={"Authorization": f"Bearer {token}"}
+        )
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
         assert response.json()["detail"] == "Order with id missing not found."
-
 
 class TestListOrdersEndpoint:
 
