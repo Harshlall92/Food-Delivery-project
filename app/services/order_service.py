@@ -88,7 +88,12 @@ async def checkout_cart(
     ]
 
     await order_repository.add_record(order)
-    await order_item_repository.add_order_items(order_items)
+
+    try:
+        await order_item_repository.add_order_items(order_items)
+    except Exception:
+        await order_repository.delete_record(order.id)
+        raise
 
     if not await cart_repository.delete_record(data.customer_id):
         raise CartNotFoundError(f"Cart for customer {data.customer_id} could not be deleted after checkout.")

@@ -199,6 +199,39 @@ class TestCheckoutMenuItemErrors:
         with pytest.raises(CartRestaurantMismatchError):
             await checkout(repositories, customer.id)
 
+class TestCheckoutSaveFailures:
+
+    @pytest.mark.anyio
+    async def test_order_items_save_fails_removes_order_and_keeps_cart(self, repositories, monkeypatch):
+        order_repository, order_item_repository, cart_repository, *_ = repositories
+        customer, _, _ = await seed_checkout_data(repositories)
+        await add_cart(repositories, customer.id)
+
+        async def broken_save(order_items):
+            raise OSError("disk full")
+        monkeypatch.setattr(order_item_repository, "add_order_items", broken_save)
+
+        with pytest.raises(OSError):
+            await checkout(repositories, customer.id)
+
+        assert await order_repository.get_all() == []
+        assert await cart_repository.get_cart_by_customer_id(customer.id) is not None
+
+    @pytest.mark.anyio
+    async def test_order_save_fails_keeps_cart(self, repositories, monkeypatch):
+        order_repository, _, cart_repository, *_ = repositories
+        customer, _, _ = await seed_checkout_data(repositories)
+        await add_cart(repositories, customer.id)
+
+        async def broken_save(order):
+            raise OSError("disk full")
+        monkeypatch.setattr(order_repository, "add_record", broken_save)
+
+        with pytest.raises(OSError):
+            await checkout(repositories, customer.id)
+
+        assert await cart_repository.get_cart_by_customer_id(customer.id) is not None
+
 ALLOWED_STATUSES = ["pending", "confirmed", "preparing", "ready", "picked up", "delivered", "cancelled"]
 
 
