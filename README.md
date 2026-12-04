@@ -234,6 +234,14 @@ Endpoints for user-related operations are available under the `/api/users/` path
 
 **Root:** `/api/users`
 
+- `GET /me` - Retrieves the details of the currently authenticated user.
+  - **Permitted roles:** Customer, Restaurant Owner, Admin
+  - **Request body:** None
+  - **Responses:**
+    - `200 OK` - Returns the `User` object of the currently authenticated user.
+    - `400 Bad Request` - The request is malformed, missing required parameters, or the user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+
 ##### Customer Account API Endpoints
 
 **Root:** `/api/users/c`

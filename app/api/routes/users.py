@@ -4,7 +4,7 @@ from app.repositories.restaurant_repository import RestaurantRepository
 from app.services.authentication import CurrentUser, validate_role
 from app.services.exceptions import DuplicateItemError, InvalidCredentialsError, ItemNotFoundError
 from app.repositories.user_repository import UserRepository
-from app.schemas.user import Customer, CustomerAddress, RestaurantOwner, RestaurantOwnerUpdate, Driver, UserCreate, UserUpdate
+from app.schemas.user import AnyUser, Customer, CustomerAddress, RestaurantOwner, RestaurantOwnerUpdate, UserCreate, UserUpdate
 import app.services.user_service as uService
 
 router = APIRouter(prefix="/api/users", tags=["users"])
@@ -17,6 +17,19 @@ router.include_router(customer_router)
 router.include_router(restaurant_owner_router)
 router.include_router(driver_router)
 
+
+@router.get("/me",
+    response_model=AnyUser,
+    response_model_exclude={"password"},
+    description="Get the current authenticated user's information",
+    responses={
+        200: {"description": "Successfully retrieved user information"},
+        400: {"description": "User is not active"},
+        401: {"description": "User is not authenticated"},
+    }
+)
+async def get_current_user(current_user: CurrentUser):
+    return current_user
 
 @customer_router.post("",
         status_code=status.HTTP_201_CREATED,
