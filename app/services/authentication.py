@@ -141,15 +141,16 @@ CurrentRestaurantOwner = Annotated[RestaurantOwner, Depends(get_current_active_r
 
 async def get_current_active_driver(current_user: CurrentUser) -> Driver:
     """
-    Returns the current active driver. Raises an HTTPException if the user is not a restaurant owner.
+    Returns the current active driver. Raises an HTTPException if the user is not a driver.
     """
     if current_user.role != "driver":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="User does not have permission to access the resource (is not a driver)"
         )
+    return current_user
 
-
+CurrentDriver = Annotated[Driver, Depends(get_current_active_driver)]
 async def get_current_active_admin(current_user: CurrentUser) -> Admin:
     """
     Returns the current active admin. Raises an HTTPException if the user is not an admin.

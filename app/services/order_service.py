@@ -149,7 +149,11 @@ async def update_order_status(
         order_id: str,
         data: OrderStatusUpdate,
         current_user: CurrentUser,
+        *,
+        via_delivery: bool = False,
         ) -> Order:
+    # via_delivery is passed only by the delivery service, never by the orders route,
+    # so "ready -> picked up" and "picked up -> delivered" can't be done through PATCH /api/orders.
 
     order = await order_repository.get_by_id(order_id)
     if order is None:
@@ -160,8 +164,8 @@ async def update_order_status(
     if data.status not in get_args(OrderStatus):
         raise InvalidOrderStatusError(f"Status {data.status} is not a valid order status.")
 
-    validate_status_transition(order.status, data.status)
-    
+    validate_status_transition(order.status, data.status, via_delivery=via_delivery)
+
     return await _save_status(order_repository, order, data.status)
 
 async def cancel_order(

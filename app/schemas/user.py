@@ -17,7 +17,7 @@ class User(BaseModel):
     @classmethod
     def validate_email(cls, value):
         value = value.strip()
-        if not re.match(r"[\w]+@[\w]+\.[\w]+", value):
+        if not re.match(r"[\w.+-]+@[\w-]+(\.[\w-]+)+", value):
             raise ValueError("Invalid email address")
         return value.lower()
 

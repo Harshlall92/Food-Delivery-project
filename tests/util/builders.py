@@ -3,6 +3,7 @@ from typing_extensions import Literal
 from app.schemas.cart import *
 
 from app.schemas.common import CanadianProvinceCode
+from app.schemas.delivery import Delivery, DeliveryStatus
 from app.schemas.menu_item import MenuItem
 from app.schemas.order import Order, OrderItem, OrderStatus
 from app.schemas.restaurant import Restaurant
@@ -66,6 +67,13 @@ def create_test_order_item(
         quantity=quantity,
         price_per_item=price_per_item if isinstance(price_per_item, Decimal) else Decimal(price_per_item)
     )
+
+def create_test_delivery(
+        order_id: str = "test_order_001",
+        driver_id: str | None = None,
+        status: DeliveryStatus = "unassigned",
+        ) -> Delivery:
+    return Delivery(order_id=order_id, driver_id=driver_id, status=status)
 
 PASSWORD = "testpw"
 

@@ -12,7 +12,7 @@ from app.services.exceptions import (
     DriverNotAssignedError,
     DriverNotFoundError,
     InvalidDeliveryTransitionError,
-    InvalidOrderStatusError,
+    InvalidOrderTransitionError,
     InvalidRoleError,
     OrderNotFoundError,
     OrderNotReadyError,
@@ -27,7 +27,7 @@ router = APIRouter(
     response_model=Delivery,
     status_code=status.HTTP_201_CREATED,
     summary="Create a delivery",
-    description="Creates an unassigned delivery for an order that is ready.",
+    description="Creates an unassigned delivery for one of the customer's orders. The order must be ready.",
     responses={
         201: {"description": "Delivery created"},
         400: {"description": "The user is inactive"},
@@ -78,14 +78,19 @@ async def assign_driver(current_user: CurrentUser, delivery_id: str, data: Deliv
     "/{delivery_id}/status",
     response_model=Delivery,
     summary="Update a delivery's status",
-    description="Moves a delivery forward to picked up or delivered, and updates the order's status to match.",
+    description=(
+        "Moves a delivery to its next status and moves its order with it. Allowed transitions: "
+        "assigned → picked up (the order goes ready → picked up) and picked up → delivered "
+        "(the order goes picked up → delivered). A driver is assigned through the driver endpoint, not here. "
+        "delivered is final."
+    ),
     responses={
         200: {"description": "Delivery status updated"},
         400: {"description": "The user is inactive"},
         401: {"description": "The user is not authenticated"},
         403: {"description": "The user does not have permission to update the delivery"},
         404: {"description": "The delivery or its order does not exist"},
-        409: {"description": "Invalid move, or picked up without a driver"},
+        409: {"description": "The delivery cannot make that move, has no driver, or its order cannot move to the matching status; nothing is changed"},
         422: {"description": "The status is invalid or the request is malformed"},
     },
 )
@@ -99,7 +104,7 @@ async def update_delivery_status(current_user: CurrentUser, delivery_id: str, da
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     except (DeliveryNotFoundError, OrderNotFoundError) as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
-    except (DriverNotAssignedError, InvalidDeliveryTransitionError, InvalidOrderStatusError) as e:
+    except (DriverNotAssignedError, InvalidDeliveryTransitionError, InvalidOrderTransitionError) as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
 
 

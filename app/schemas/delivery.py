@@ -13,7 +13,7 @@ class Delivery(BaseModel):
     driver_id: str | None = None
     status: DeliveryStatus = "unassigned"
     start_time: DeliveryTime = Field(default_factory=datetime.now)
-    end_time: str | None = None
+    end_time: DeliveryTime | None = None 
 
 class DeliveryStatusUpdate(BaseModel):
     status: DeliveryStatus
@@ -30,4 +30,4 @@ class DeliveryResponce(BaseModel):
     driver_id: str | None = None
     status: DeliveryStatus 
     start_time: DeliveryTime
-    end_time: str | None = None
+    end_time: DeliveryTime | None = None
