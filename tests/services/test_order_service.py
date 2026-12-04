@@ -22,7 +22,7 @@ from app.services.exceptions import (
     OrderNotCancellableError,
     OrderNotFoundError
 )
-from tests.util.builders import create_test_customer, create_test_restaurant_owner, create_test_admin, create_test_cart, create_test_cart_item, create_test_order, create_test_order_item
+from tests.util.builders import create_test_customer, create_test_restaurant_owner, create_test_admin, create_test_cart, create_test_cart_item, create_test_order, create_test_order_item, create_test_customer_address
 from tests.util.fixtures import (
     cart_repository, menu_item_repository, order_item_repository,
     order_repository, restaurant_repository, user_repository,
@@ -259,6 +259,77 @@ INVALID_TRANSITIONS = [
     ("cancelled", "confirmed"),
 ]
 
+class TestOrderSnapshot:
+
+    async def checkout_with_address(self, repositories):
+        user_repository = repositories[3]
+        await seed_checkout_data(repositories)
+        customer = create_test_customer(
+            email="withaddress@example.com",
+            addresses=[create_test_customer_address(address_line_1="1 Old St")],
+        )
+        await user_repository.add_record(customer)
+        await add_cart(repositories, customer.id)
+        order = await checkout(repositories, customer.id)
+        return customer, order
+
+    @pytest.mark.anyio
+    async def test_checkout_saves_names_and_address(self, repositories):
+        order_repository, order_item_repository, *_ = repositories
+        _, order = await self.checkout_with_address(repositories)
+
+        saved_order = await order_repository.get_by_id(order.id)
+        saved_items = await order_item_repository.get_items_by_order_id(order.id)
+
+        assert saved_order.restaurant_name == "Open"
+        assert saved_order.delivery_address.address_line_1 == "1 Old St"
+        assert saved_items[0].menu_item_name == "Pizza"
+
+    @pytest.mark.anyio
+    async def test_later_changes_do_not_change_old_order(self, repositories):
+        order_repository, order_item_repository, _, user_repository, restaurant_repository, menu_item_repository = repositories
+        customer, order = await self.checkout_with_address(repositories)
+
+        await menu_item_repository.update_record("m1", MenuItem(id="m1", restaurant_id="r1", name="Margherita", price=8.0))
+        await restaurant_repository.update_record("r1", Restaurant(id="r1", name="Renamed", address="1 Main", cuisine="korean"))
+        await user_repository.update_record(customer.id, customer.model_copy(
+            update={"addresses": [create_test_customer_address(address_line_1="2 New St")]}
+        ))
+
+        saved_order = await order_repository.get_by_id(order.id)
+        saved_items = await order_item_repository.get_items_by_order_id(order.id)
+
+        assert saved_order.restaurant_name == "Open"
+        assert saved_order.total == Decimal("10.00")
+        assert saved_order.delivery_address.address_line_1 == "1 Old St"
+        assert saved_items[0].menu_item_name == "Pizza"
+        assert saved_items[0].price_per_item == Decimal("5.00")
+
+    @pytest.mark.anyio
+    async def test_viewing_order_shows_snapshot_names(self, repositories):
+        order_repository, order_item_repository, _, user_repository, restaurant_repository, menu_item_repository = repositories
+        _, order = await self.checkout_with_address(repositories)
+
+        await menu_item_repository.update_record("m1", MenuItem(id="m1", restaurant_id="r1", name="Margherita", price=8.0))
+        await restaurant_repository.update_record("r1", Restaurant(id="r1", name="Renamed", address="1 Main", cuisine="korean"))
+
+        response = await order_service.get_order(
+            order_repository, order_item_repository, user_repository,
+            restaurant_repository, menu_item_repository, create_test_admin(), order.id,
+        )
+
+        assert response.restaurant_name == "Open"
+        assert response.items[0].menu_item_name == "Pizza"
+        assert response.delivery_address.address_line_1 == "1 Old St"
+
+    @pytest.mark.anyio
+    async def test_customer_without_address_gets_no_address(self, repositories):
+        customer, _, _ = await seed_checkout_data(repositories)
+        await add_cart(repositories, customer.id)
+
+        order = await checkout(repositories, customer.id)
+
+        assert order.delivery_address is None
 
 class TestValidateStatusTransition:
 

@@ -148,7 +148,6 @@ Endpoints for creating, retrieving, updating, and deleting restaurants are avail
     - `401 Unauthorized` - The user is not authenticated
     - `403 Forbidden` - The user does not have permission to access the resource (is not an admin)
     - `422 Unprocessable Entity` - The request body is invalid or missing required fields
-  
 - `GET /me` - Retrieves the full details of the restaurant owned by the user
   - **Permitted roles:** Restaurant Owner
   - **Request body:** None
@@ -158,7 +157,6 @@ Endpoints for creating, retrieving, updating, and deleting restaurants are avail
     - `401 Unauthorized` - The user is not authenticated
     - `403 Forbidden` - The user does not have permission to access the resource (is not a restaurant owner)
     - `404 Not Found` - The restaurant owned by the user does not exist
-  
 - `PATCH /me` - Partially updates the details of the restaurant owned by the user.
   - **Permitted roles:** Restaurant Owner
   - **Request body** (`RestaurantUpdate`): `{ "name": str (optional), "address": str (optional), "cuisine": str (optional) }`
@@ -180,7 +178,6 @@ Endpoints for creating, retrieving, updating, and deleting restaurants are avail
     - `401 Unauthorized` - The user is not authenticated
     - `403 Forbidden` - The user does not have permission to access the resource (is not a customer or admin)
     - `404 Not Found` - The restaurant with the given ID does not exist
-  
 - `PATCH /{restaurant_id}` - Partially updates the details of a specific restaurant, including its name, address, and cuisine.
   - **Permitted roles:** Admin
   - **Path parameter:** `restaurant_id` (string)
@@ -234,7 +231,7 @@ Endpoints for user-related operations are available under the `/api/users/` path
   - **Responses:**
     - `201 Created` - Returns the created `Customer` object.
     - `409 Conflict` - A customer with the given email already exists.
-    - `422 Unprocessable Entity` - The request body is invalid or missing required fields 
+    - `422 Unprocessable Entity` - The request body is invalid or missing required fields
 
 - `PATCH /{user_id}` - Updates an existing customer account.
   - **Path parameter:** `user_id` (string)
@@ -328,7 +325,6 @@ Endpoints for user-related operations are available under the `/api/users/` path
     - `404 Not Found` - The menu item does not exist
     - `409 Conflict` - The customer already has an active cart
     - `422 Unprocessable Entity` - Invalid request body, or the menu item (or its restaurant) is not active
-    
 - `DELETE /{customer_id}` - Deletes the customer's active cart from `data/carts.json`.
   - **Path parameter:** `customer_id` (string)
   - **Request body:** None
@@ -367,7 +363,7 @@ Endpoints for user-related operations are available under the `/api/users/` path
 - `POST /` - Checks out a customer's cart: creates an order using the current menu item prices, saves it with its items, and deletes the cart.
   - **Request body** (`OrderCreate`): `{ "customer_id": str }`
   - **Responses:**
-    - `201 Created` - Returns the created `Order` (`id`, `customer_id`, `restaurant_id`, `order_date`, `status` = `pending`, `total`)
+    - `201 Created` - Returns the created `Order` (`id`, `customer_id`, `restaurant_id`, `order_date`, `status` = `pending`, `total`, `restaurant_name`, `delivery_address`). The restaurant name, menu item names, prices and the customer's first saved address are saved as a snapshot at checkout, so later changes do not affect the order.
     - `400 Bad Request` - The user is inactive
     - `401 Unauthorized` - The user is not authenticated
     - `403 Forbidden` - The user does not have permission to create an order (is not a customer)
@@ -412,7 +408,7 @@ Endpoints for user-related operations are available under the `/api/users/` path
   - **Path parameter:** `order_id` (string)
   - **Request body:** None
   - **Responses:**
-    - `200 OK` - Returns an `OrderResponse` (`order_id`, `customer_name`, `restaurant_name`, `order_date`, `status`, `total`, `items`)
+    - `200 OK` - Returns an `OrderResponse` (`order_id`, `customer_name`, `restaurant_name`, `order_date`, `status`, `total`, `items`, `delivery_address`). Names and address come from the checkout snapshot.
     - `400 Bad Request` - The user is inactive
     - `401 Unauthorized` - The user is not authenticated
     - `403 Forbidden` - The user does not have permission to view the order (is not the customer, restaurant owner, or an admin)

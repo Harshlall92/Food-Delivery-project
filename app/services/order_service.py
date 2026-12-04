@@ -222,7 +222,7 @@ async def _build_order_response(
         restaurant_name = order.restaurant_name
         if restaurant_name is None:
             restaurant_name = await restaurant_repository.get_restaurant_name_by_id(order.restaurant_id)
-            items = []
+        items = []
         for item in await order_item_repository.get_items_by_order_id(order.id):
             menu_item_name = item.menu_item_name
             if menu_item_name is None:
