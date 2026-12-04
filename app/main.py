@@ -34,7 +34,7 @@ app.include_router(delivery.router)
 app.include_router(reports.router)
 
 
-@app.post("/token", description="Authenticate a user and return an access token")
+@app.post("/api/token", description="Authenticate a user and return an access token")
 async def login_for_access_token(form_data: Annotated[OAuth2PasswordRequestForm, Depends()]):
     try:
         user_id = await authentication.authenticate_user(UserRepository(), form_data)
