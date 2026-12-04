@@ -5,7 +5,7 @@ from app.repositories.order_repository import OrderRepository
 from app.repositories.user_repository import UserRepository
 from app.schemas.delivery import Delivery, DeliveryCreate, DeliveryDriverUpdate, DeliveryStatusUpdate
 from app.services import delivery_service as dService
-from app.services.authentication import CurrentUser, validate_role, CurrentCustomer
+from app.services.authentication import CurrentUser, validate_role
 from app.services.exceptions import (
     ActiveDeliveryExistsError,
     DeliveryNotFoundError,
@@ -27,18 +27,22 @@ router = APIRouter(
     response_model=Delivery,
     status_code=status.HTTP_201_CREATED,
     summary="Create a delivery",
-    description="Creates an unassigned delivery for one of the customer's orders. The order must be ready.",
+    description=(
+        "Creates an unassigned delivery for a ready order. Restaurant owners can create deliveries "
+        "for their own restaurant's orders, and admins for any order."
+    ),
     responses={
         201: {"description": "Delivery created"},
         400: {"description": "The user is inactive"},
         401: {"description": "The user is not authenticated"},
-        403: {"description": "The user is not a customer, or does not own the order"},
+        403: {"description": "The user is not a restaurant owner or admin, or the order is not from the owner's restaurant"},
         404: {"description": "The order does not exist"},
         409: {"description": "The order is not ready, or it already has an active delivery"},
         422: {"description": "Pydantic validation error"},
     },
 )
-async def create_delivery(current_user: CurrentCustomer, data: DeliveryCreate):
+async def create_delivery(current_user: CurrentUser, data: DeliveryCreate):
+    validate_role(current_user, "restaurant_owner", "admin")
     try:
         return await dService.create_delivery(DeliveryRepository(), OrderRepository(), data, current_user)
     except InvalidRoleError as e:
@@ -112,7 +116,10 @@ async def update_delivery_status(current_user: CurrentUser, delivery_id: str, da
     "/{delivery_id}",
     response_model=Delivery,
     summary="Get a delivery",
-    description="Returns a delivery.",
+    description=(
+        "Returns a delivery. Customers can view deliveries for their own orders, restaurant owners for their "
+        "restaurant's orders, drivers the deliveries assigned to them, and admins any delivery."
+    ),
     responses={
         200: {"description": "The delivery"},
         400: {"description": "The user is inactive"},
@@ -122,7 +129,7 @@ async def update_delivery_status(current_user: CurrentUser, delivery_id: str, da
     },
 )
 async def get_delivery(current_user: CurrentUser, delivery_id: str):
-    validate_role(current_user, "customer", "driver", "admin")
+    validate_role(current_user, "customer", "restaurant_owner", "driver", "admin")
     try:
         return await dService.get_delivery(DeliveryRepository(), OrderRepository(), current_user, delivery_id)
     except DeliveryNotFoundError as e:

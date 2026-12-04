@@ -1,1 +1,16 @@
-[]
+[
+    {
+        "id": "01a242b0-bb6b-75c7-b30b-85ab41e7fb11",
+        "order_id": "01a242b0-bb6a-7740-9907-6704ea367388",
+        "menu_item_id": "01a14168-8ce8-7d38-9d02-30cb0bb998ca",
+        "quantity": 1,
+        "price_per_item": "1.00"
+    },
+    {
+        "id": "01a242b0-bb6c-76bf-8dd4-55a7e2a2f20f",
+        "order_id": "01a242b0-bb6a-7740-9907-6704ea367388",
+        "menu_item_id": "01a16a22-582d-7e4d-9095-ded9e2d1e0e8",
+        "quantity": 1,
+        "price_per_item": "1.00"
+    }
+]

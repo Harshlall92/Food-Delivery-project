@@ -293,7 +293,27 @@ Endpoints for user-related operations are available under the `/api/users/` path
     - `404 Not Found` - The restaurant owner with the given ID does not exist.
     - `409 Conflict` - A restaurant owner with the given email already exists.
     - `422 Unprocessable Entity` - The request body is invalid or missing required fields
+#### Driver account API Endpoints
+**Root:** `/api/users/d`
 
+- `POST /` - Create a new driver account
+  - **Request body** (`UserCreate`): `{"email": str, "password": str, "confirm_password": str, "first_name": str, "last_name": str}`
+  - **Responses:**
+    - `201 Created` - Returns the created `Driver` object.
+    - `409 Conflict` - A driver with the given email already exists.
+    - `422 Unprocessable Entity` - The request body is invalid or missing required fields
+
+- `PATCH /{driver_id}` - Updates an existing driver account
+  - **Path parameter:** `driver_id` 
+  - **Request body** (`UserUpdate`): `{"email": str (optional), "password": str (optional), "confirm_password": str (optional), "first_name": str (optional), "last_name": str (optional), active: bool (optional)}`
+  - **Responses:**
+    - `200 OK` - Returns the updated `Driver` object.
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to update the account (is not the driver or an admin)
+    - `404 Not Found` - The driver with the given ID does not exist.
+    - `409 Conflict` - A driver with the given email already exists.
+    - `422 Unprocessable Entity` - The request body is invalid or missing required fields
 #### Cart API Endpoints
 
 **Root:** `/api/carts`
@@ -398,6 +418,52 @@ Endpoints for user-related operations are available under the `/api/users/` path
     - `403 Forbidden` - The user does not have permission to view the order (is not the customer, restaurant owner, or an admin)
     - `404 Not Found` - The order does not exist
 
+#### Delivery API Endpoints
+**Root:** `/api/deliveries`
+- `POST /`: Creates an unassigned delivery for a ready order. Restaurant owners can create deliveries for their own restaurant's orders, and admins for any order.
+  - **Request body** (`DeliveryCreate`): `{ "order_id": str }`
+  - **Responses:**
+    - `201 Created` - Returns the created `Delivery` (`id`, `order_id`, `driver_id`, `status` = `unassigned`, `start_time`, `end_time`)
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user is not a restaurant owner or admin, or the order is not from the owner's restaurant
+    - `404 Not Found` - The order does not exist
+    - `409 Conflict` - The order is not ready, or it already has an active delivery
+    - `422 Unprocessable Entity` - 	Pydantic validation error
+
+- `PATCH /{delivery_id}/driver` - Assigns an existing, active driver to a delivery and returns the updated delivery.
+  - **Request body** (`DeliverUpdateDriver`): `{"driver_id: str}`
+    - **Responses:**
+    - `200 OK` - Returns when driver assigned
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to assign a driver
+    - `404 Not Found` - The delivery does not exist, or the driver does not exist, is inactive, or is not a driver
+    - `409 Conflict` - The delivery is already picked up or delivered
+    - `422 Unprocessable Content` - Pydantic validation error
+
+- `PATCH /{delivery_id}/status` - Moves a delivery to its next status and moves its order with it. Allowed transitions: assigned → picked up (the order goes ready → picked up) and picked up → delivered (the order goes picked up → delivered). A driver is assigned through the driver endpoint, not here. delivered is final.
+  - **Request body** (`DeliverUpdateStatus`): `{"status: str}`
+    - **Responses:**
+    - `200 OK` - Returns when driver assigned
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to update the delivery
+    - `404 Not Found` - The delivery or its order does not exist
+    - `409 Conflict` - The delivery cannot make that move, has no driver, or its order cannot move to the matching status; nothing is changed
+    - `422 Unprocessable Content` - The status is invalid or the request is malformed
+
+- `GET /{delivery_id}` - Lists orders with their customer name, restaurant name, and items. Filters are optional and can be combined; with none, all orders are returned.
+  - **Query parameters:** `delivery_id`
+  - **Request body:** `delivery_id`
+  - **Responses:**
+    - `200 OK` - Returns a list of `OrderResponse` (an empty list if no orders match)
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to view the delivery
+    - `404 Not Found` - The delivery does not exist
+    - `422 Unprocessable Entity` -Validation Error
+
 ## Representative Data
 
 **Restaurants**: [Food-Delivery-project/data/restaurants.json](https://github.com/Harshlall92/Food-Delivery-project/blob/main/data/restaurants.json)
@@ -410,7 +476,7 @@ Endpoints for user-related operations are available under the `/api/users/` path
 
 **Order**: [Food-Delivery-project/data/order-item.json](https://github.com/Harshlall92/Food-Delivery-project/blob/main/data/order-item.json)
            [Food-Delivery-project/data/orders.json](https://github.com/Harshlall92/Food-Delivery-project/blob/main/data/orders.json)
-
+**Delivery**: [Food-Delivery-project/data/delivery.json](https://github.com/Harshlall92/Food-Delivery-project/blob/main/data/delivery.json)
 ## Tests
 
 Tests can be run with the following command in your terminal:
@@ -445,6 +511,7 @@ Food-Delivery-project/
 │   ├── orders.json
 │   ├── order-item.json
 │   ├── cart.json
+│   ├── delivery.json
 │   └── users.json
 ├── docs/
 │   ├── scrum/

@@ -109,16 +109,20 @@ class TestValidateDeliveryTransition:
 
 class TestCreateDelivery:
 
-    customer = create_test_customer(email="customer@example.com")
+    owner = create_test_restaurant_owner(email="owner@example.com", restaurant_id="restaurant_1")
+    admin = create_test_admin(email="admin@example.com")
+
+    async def create(self, order_repository, delivery_repository, order, user=None):
+        return await delivery_service.create_delivery(
+            delivery_repository, order_repository, DeliveryCreate(order_id=order.id), user or self.owner
+        )
 
     @pytest.mark.anyio
     async def test_creates_unassigned_delivery_for_a_ready_order(self, order_repository, delivery_repository):
-        order = create_test_order(customer_id=self.customer.id, status="ready")
+        order = create_test_order(restaurant_id="restaurant_1", status="ready")
         await order_repository.add_record(order)
 
-        delivery = await delivery_service.create_delivery(
-            delivery_repository, order_repository, DeliveryCreate(order_id=order.id), self.customer
-        )
+        delivery = await self.create(order_repository, delivery_repository, order)
 
         assert delivery.order_id == order.id
         assert delivery.status == "unassigned"
@@ -128,49 +132,67 @@ class TestCreateDelivery:
 
     @pytest.mark.anyio
     async def test_creating_a_delivery_does_not_move_the_order(self, order_repository, delivery_repository):
-        order = create_test_order(customer_id=self.customer.id, status="ready")
+        order = create_test_order(restaurant_id="restaurant_1", status="ready")
         await order_repository.add_record(order)
 
-        await delivery_service.create_delivery(delivery_repository, order_repository, DeliveryCreate(order_id=order.id), self.customer)
+        await self.create(order_repository, delivery_repository, order)
 
         assert await order_status_of(order_repository, order) == "ready"
 
     @pytest.mark.anyio
     @pytest.mark.parametrize("order_status", [s for s in ALL_ORDER_STATUSES if s != "ready"])
     async def test_only_ready_orders_can_be_delivered(self, order_repository, delivery_repository, order_status):
-        order = create_test_order(customer_id=self.customer.id, status=order_status)
+        order = create_test_order(restaurant_id="restaurant_1", status=order_status)
         await order_repository.add_record(order)
 
         with pytest.raises(OrderNotReadyError):
-            await delivery_service.create_delivery(delivery_repository, order_repository, DeliveryCreate(order_id=order.id), self.customer)
+            await self.create(order_repository, delivery_repository, order)
 
         assert await delivery_repository.get_all() == []
 
     @pytest.mark.anyio
     async def test_rejects_a_second_active_delivery(self, order_repository, delivery_repository):
-        order = create_test_order(customer_id=self.customer.id, status="ready")
+        order = create_test_order(restaurant_id="restaurant_1", status="ready")
         await order_repository.add_record(order)
         await delivery_repository.add_record(create_test_delivery(order_id=order.id, status="unassigned"))
 
         with pytest.raises(ActiveDeliveryExistsError):
-            await delivery_service.create_delivery(delivery_repository, order_repository, DeliveryCreate(order_id=order.id), self.customer)
+            await self.create(order_repository, delivery_repository, order)
 
         assert len(await delivery_repository.get_all()) == 1
 
     @pytest.mark.anyio
     async def test_unknown_order(self, order_repository, delivery_repository):
         with pytest.raises(OrderNotFoundError):
-            await delivery_service.create_delivery(delivery_repository, order_repository, DeliveryCreate(order_id="missing"), self.customer)
+            await delivery_service.create_delivery(delivery_repository, order_repository, DeliveryCreate(order_id="missing"), self.owner)
 
     @pytest.mark.anyio
-    async def test_customer_must_own_the_order(self, order_repository, delivery_repository):
-        order = create_test_order(customer_id="someone_else", status="ready")
+    async def test_owner_must_own_the_orders_restaurant(self, order_repository, delivery_repository):
+        order = create_test_order(restaurant_id="another_restaurant", status="ready")
         await order_repository.add_record(order)
 
         with pytest.raises(InvalidRoleError):
-            await delivery_service.create_delivery(delivery_repository, order_repository, DeliveryCreate(order_id=order.id), self.customer)
+            await self.create(order_repository, delivery_repository, order)
 
         assert await delivery_repository.get_all() == []
+
+    @pytest.mark.anyio
+    async def test_owner_without_a_restaurant_cannot_create(self, order_repository, delivery_repository):
+        order = create_test_order(restaurant_id="restaurant_1", status="ready")
+        await order_repository.add_record(order)
+        homeless_owner = create_test_restaurant_owner(email="homeless@example.com", restaurant_id=None)
+
+        with pytest.raises(InvalidRoleError):
+            await self.create(order_repository, delivery_repository, order, user=homeless_owner)
+
+    @pytest.mark.anyio
+    async def test_admin_can_create_for_any_restaurant(self, order_repository, delivery_repository):
+        order = create_test_order(restaurant_id="another_restaurant", status="ready")
+        await order_repository.add_record(order)
+
+        delivery = await self.create(order_repository, delivery_repository, order, user=self.admin)
+
+        assert delivery.order_id == order.id and delivery.status == "unassigned"
 
 
 class TestAssignDriver:
@@ -273,13 +295,13 @@ class TestUpdateDeliveryStatus:
 
     @pytest.mark.anyio
     async def test_whole_journey_keeps_order_and_delivery_in_step(self, order_repository, delivery_repository, user_repository):
-        customer = create_test_customer(email="customer@example.com")
+        owner = create_test_restaurant_owner(email="owner@example.com", restaurant_id="restaurant_1")
         driver = create_test_driver(email="driver@example.com")
         await user_repository.add_record(driver)
-        order = create_test_order(customer_id=customer.id, status="ready")
+        order = create_test_order(restaurant_id="restaurant_1", status="ready")
         await order_repository.add_record(order)
 
-        delivery = await delivery_service.create_delivery(delivery_repository, order_repository, DeliveryCreate(order_id=order.id), customer)
+        delivery = await delivery_service.create_delivery(delivery_repository, order_repository, DeliveryCreate(order_id=order.id), owner)
         steps = [("unassigned", "ready")]
         await delivery_service.assign_driver(delivery_repository, user_repository, delivery.id, DeliveryDriverUpdate(driver_id=driver.id))
         steps.append(((await delivery_of(delivery_repository, delivery)).status, await order_status_of(order_repository, order)))
@@ -418,26 +440,33 @@ class TestUpdateDeliveryStatus:
 class TestGetDelivery:
 
     @pytest.mark.anyio
-    async def test_returns_the_delivery_to_its_customer_driver_and_an_admin(self, order_repository, delivery_repository):
+    async def test_returns_the_delivery_to_its_customer_restaurant_owner_driver_and_an_admin(self, order_repository, delivery_repository):
         customer = create_test_customer(email="customer@example.com")
-        order = create_test_order(customer_id=customer.id, status="ready")
+        owner = create_test_restaurant_owner(email="owner@example.com", restaurant_id="restaurant_1")
+        order = create_test_order(customer_id=customer.id, restaurant_id="restaurant_1", status="ready")
         await order_repository.add_record(order)
         driver = create_test_driver(email="driver@example.com")
         delivery = create_test_delivery(order_id=order.id, driver_id=driver.id, status="assigned")
         await delivery_repository.add_record(delivery)
 
-        for user in (customer, driver, create_test_admin()):
+        for user in (customer, owner, driver, create_test_admin()):
             assert await delivery_service.get_delivery(delivery_repository, order_repository, user, delivery.id) == delivery
 
     @pytest.mark.anyio
-    async def test_other_customer_and_other_driver_are_refused(self, order_repository, delivery_repository):
+    async def test_other_customer_other_owner_and_other_driver_are_refused(self, order_repository, delivery_repository):
         customer = create_test_customer(email="customer@example.com")
-        order = create_test_order(customer_id=customer.id, status="ready")
+        order = create_test_order(customer_id=customer.id, restaurant_id="restaurant_1", status="ready")
         await order_repository.add_record(order)
         delivery = create_test_delivery(order_id=order.id, driver_id="assigned_driver", status="assigned")
         await delivery_repository.add_record(delivery)
 
-        for stranger in (create_test_customer(email="other@example.com"), create_test_driver(email="otherdriver@example.com")):
+        strangers = (
+            create_test_customer(email="other@example.com"),
+            create_test_restaurant_owner(email="otherowner@example.com", restaurant_id="restaurant_2"),
+            create_test_restaurant_owner(email="homeless@example.com", restaurant_id=None),
+            create_test_driver(email="otherdriver@example.com"),
+        )
+        for stranger in strangers:
             with pytest.raises(InvalidRoleError):
                 await delivery_service.get_delivery(delivery_repository, order_repository, stranger, delivery.id)
 

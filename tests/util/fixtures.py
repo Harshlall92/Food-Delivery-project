@@ -86,7 +86,6 @@ def mocked_delivery_repository(tmp_path, monkeypatch):
 @pytest.fixture
 def choose_repositories(mocked_user_repository, mocked_restaurant_repository, mocked_cart_repository,
         mocked_menu_item_repository, mocked_order_repository, mocked_order_item_repository):
-
     def _repositories(*name: str):
         repo_map = {
             "user": mocked_user_repository,

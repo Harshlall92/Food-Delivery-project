@@ -58,8 +58,8 @@ async def create_delivery(
     if order is None:
         raise OrderNotFoundError(f"Order with id {data.order_id} not found.")
 
-    if current_user.role == "customer" and order.customer_id != current_user.id:
-        raise InvalidRoleError(f"Customer with id {current_user.id} does not own this order.")
+    if current_user.role == "restaurant_owner" and order.restaurant_id != current_user.restaurant_id:
+        raise InvalidRoleError(f"Restaurant owner with id {current_user.id} does not own the restaurant for this order.")
 
     if order.status != DELIVERABLE_ORDER_STATUS:
         raise OrderNotReadyError(
@@ -177,6 +177,13 @@ async def get_delivery(
         order = await order_repository.get_by_id(delivery.order_id)
         if order is None or order.customer_id != current_user.id:
             raise InvalidRoleError(f"Customer with id {current_user.id} does not own this delivery.")
+
+    if current_user.role == "restaurant_owner":
+        order = await order_repository.get_by_id(delivery.order_id)
+        if order is None or order.restaurant_id != current_user.restaurant_id:
+            raise InvalidRoleError(
+                f"Restaurant owner with id {current_user.id} does not own the restaurant for this delivery's order."
+            )
 
     if current_user.role == "driver" and delivery.driver_id != current_user.id:
         raise InvalidRoleError(f"Driver with id {current_user.id} is not assigned to this delivery.")

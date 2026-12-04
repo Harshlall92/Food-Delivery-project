@@ -27,14 +27,21 @@ class DeliveryEnvironment:
         self.driver = create_test_driver(email="driver@example.com")
         self.other_driver = create_test_driver(email="otherdriver@example.com")
         self.inactive_driver = create_test_driver(email="inactivedriver@example.com", active=False)
-        self.owner = create_test_restaurant_owner(email="owner@example.com")
+        self.restaurant_id = "restaurant_1"
+        self.owner = create_test_restaurant_owner(email="owner@example.com", restaurant_id=self.restaurant_id)
+        self.other_owner = create_test_restaurant_owner(email="otherowner@example.com", restaurant_id="restaurant_2")
+        self.homeless_owner = create_test_restaurant_owner(email="homeless@example.com", restaurant_id=None)
         self.admin = create_test_admin(email="admin@example.com")
-        for user in (self.customer, self.other_customer, self.driver, self.other_driver,
-                     self.inactive_driver, self.owner, self.admin):
+        for user in (self.customer, self.other_customer, self.driver, self.other_driver, self.inactive_driver,
+                     self.owner, self.other_owner, self.homeless_owner, self.admin):
             add_user_to_repository(user)
 
-    def add_order(self, order_status="ready", customer=None):
-        order = create_test_order(customer_id=(customer or self.customer).id, status=order_status)
+    def add_order(self, order_status="ready", customer=None, restaurant_id=None):
+        order = create_test_order(
+            customer_id=(customer or self.customer).id,
+            restaurant_id=restaurant_id or self.restaurant_id,
+            status=order_status,
+        )
         add_order_to_repository(order)
         return order
 
@@ -72,10 +79,14 @@ class TestDeliveryRoutesAreRegistered:
 
 class TestCreateDelivery:
 
-    def test_customer_creates_a_delivery_for_their_ready_order(self, env):
+    def post(self, order_id, user=None):
+        headers = auth_header(user) if user is not None else {}
+        return client.post("/api/deliveries", json={"order_id": order_id}, headers=headers)
+
+    def test_restaurant_owner_creates_a_delivery_for_their_ready_order(self, env):
         order = env.add_order("ready")
 
-        response = client.post("/api/deliveries", json={"order_id": order.id}, headers=auth_header(env.customer))
+        response = self.post(order.id, env.owner)
 
         assert response.status_code == status.HTTP_201_CREATED
         body = response.json()
@@ -85,11 +96,16 @@ class TestCreateDelivery:
         assert body["end_time"] is None
         assert order_status(order) == "ready"
 
+    def test_admin_can_create_for_any_restaurant(self, env):
+        order = env.add_order("ready", restaurant_id="some_other_restaurant")
+
+        assert self.post(order.id, env.admin).status_code == status.HTTP_201_CREATED
+
     @pytest.mark.parametrize("current", ["pending", "confirmed", "preparing", "picked up", "delivered", "cancelled"])
     def test_order_must_be_ready(self, env, current):
         order = env.add_order(current)
 
-        response = client.post("/api/deliveries", json={"order_id": order.id}, headers=auth_header(env.customer))
+        response = self.post(order.id, env.owner)
 
         assert response.status_code == status.HTTP_409_CONFLICT
         assert order_status(order) == current
@@ -98,37 +114,36 @@ class TestCreateDelivery:
         order = env.add_order("ready")
         env.add_delivery(order, "unassigned")
 
-        response = client.post("/api/deliveries", json={"order_id": order.id}, headers=auth_header(env.customer))
+        assert self.post(order.id, env.owner).status_code == status.HTTP_409_CONFLICT
 
-        assert response.status_code == status.HTTP_409_CONFLICT
-
-    def test_customer_cannot_deliver_someone_elses_order(self, env):
-        order = env.add_order("ready", customer=env.other_customer)
-
-        response = client.post("/api/deliveries", json={"order_id": order.id}, headers=auth_header(env.customer))
-
-        assert response.status_code == status.HTTP_403_FORBIDDEN
-
-    @pytest.mark.parametrize("user", ["admin", "driver", "owner"])
-    def test_only_customers_can_create(self, env, user):
+    @pytest.mark.parametrize("user", ["other_owner", "homeless_owner"])
+    def test_owner_cannot_deliver_another_restaurants_order(self, env, user):
         order = env.add_order("ready")
 
-        response = client.post("/api/deliveries", json={"order_id": order.id}, headers=auth_header(getattr(env, user)))
+        response = self.post(order.id, getattr(env, user))
 
         assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert asyncio.run(DeliveryRepository().get_all()) == []
+
+    @pytest.mark.parametrize("user", ["customer", "driver"])
+    def test_customers_and_drivers_cannot_create(self, env, user):
+        order = env.add_order("ready")
+
+        response = self.post(order.id, getattr(env, user))
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert asyncio.run(DeliveryRepository().get_all()) == []
 
     def test_unknown_order(self, env):
-        response = client.post("/api/deliveries", json={"order_id": "missing"}, headers=auth_header(env.customer))
-
-        assert response.status_code == status.HTTP_404_NOT_FOUND
+        assert self.post("missing", env.owner).status_code == status.HTTP_404_NOT_FOUND
 
     def test_unauthenticated(self, env):
         order = env.add_order("ready")
 
-        assert client.post("/api/deliveries", json={"order_id": order.id}).status_code == status.HTTP_401_UNAUTHORIZED
+        assert self.post(order.id).status_code == status.HTTP_401_UNAUTHORIZED
 
     def test_missing_order_id_is_a_validation_error(self, env):
-        response = client.post("/api/deliveries", json={}, headers=auth_header(env.customer))
+        response = client.post("/api/deliveries", json={}, headers=auth_header(env.owner))
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
@@ -284,15 +299,15 @@ class TestOrdersRouteCannotDoDeliveryMoves:
 
 class TestGetDelivery:
 
-    def test_customer_driver_and_admin_can_read_it(self, env):
+    def test_customer_restaurant_owner_driver_and_admin_can_read_it(self, env):
         delivery = env.add_delivery(env.add_order("ready"), "assigned")
 
-        for user in (env.customer, env.driver, env.admin):
+        for user in (env.customer, env.owner, env.driver, env.admin):
             response = client.get(f"/api/deliveries/{delivery.id}", headers=auth_header(user))
             assert response.status_code == status.HTTP_200_OK
             assert response.json()["id"] == delivery.id
 
-    @pytest.mark.parametrize("user", ["other_customer", "other_driver", "owner"])
+    @pytest.mark.parametrize("user", ["other_customer", "other_owner", "homeless_owner", "other_driver"])
     def test_everyone_else_is_forbidden(self, env, user):
         delivery = env.add_delivery(env.add_order("ready"), "assigned")
 
@@ -314,7 +329,7 @@ class TestFullJourneyOverHttp:
     def test_ready_order_to_delivered(self, env):
         order = env.add_order("ready")
 
-        created = client.post("/api/deliveries", json={"order_id": order.id}, headers=auth_header(env.customer))
+        created = client.post("/api/deliveries", json={"order_id": order.id}, headers=auth_header(env.owner))
         assert created.status_code == status.HTTP_201_CREATED
         delivery_id = created.json()["id"]
         assert (created.json()["status"], order_status(order)) == ("unassigned", "ready")
@@ -329,5 +344,5 @@ class TestFullJourneyOverHttp:
             assert (moved.json()["status"], order_status(order)) == (expected, expected)
 
         # a delivered order can't be delivered again
-        again = client.post("/api/deliveries", json={"order_id": order.id}, headers=auth_header(env.customer))
+        again = client.post("/api/deliveries", json={"order_id": order.id}, headers=auth_header(env.owner))
         assert again.status_code == status.HTTP_409_CONFLICT
