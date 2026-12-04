@@ -18,6 +18,7 @@ from app.services.exceptions import (
     InactiveRestaurantError,
     InactiveUserError,
     InvalidOrderStatusError,
+    InvalidOrderTransitionError,
     InvalidRoleError,
     ItemNotFoundError,
     MenuItemNotFoundError,
@@ -85,6 +86,8 @@ async def update_order_status(current_user: CurrentUser, order_id: str, data: Or
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
     except InvalidOrderStatusError as e:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e))
+    except InvalidOrderTransitionError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
 
 @router.get(
     "",
