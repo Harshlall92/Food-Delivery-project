@@ -30,7 +30,12 @@ function RegisterPage() {
             return;
         }
 
-        const endpoint = '/api/users/' + (formData.accountType === 'Customer' ? 'c' : 'r');
+        const endpointByType = {
+            'Customer': 'c',
+            'Restaurant Owner': 'r',
+            'Driver': 'd',
+        };
+        const endpoint = '/api/users/' + endpointByType[formData.accountType];
 
         try {
             await apiRequest(endpoint, {
@@ -78,6 +83,17 @@ function RegisterPage() {
                             onChange={handleInputChange}
                         />
                         Restaurant Owner
+                    </label>
+
+                    <label>
+                        <input
+                            type="radio"
+                            name="accountType"
+                            value="Driver"
+                            checked={formData.accountType === 'Driver'}
+                            onChange={handleInputChange}
+                        />
+                        Driver
                     </label>
                 </fieldset>
 

@@ -11,6 +11,8 @@ import OrdersPage from './pages/OrdersPage.jsx'
 import OrderDetailPage from './pages/OrderDetailPage.jsx'
 import OwnerDashboardPage from './pages/OwnerDashboardPage.jsx'
 import AdminDashboardPage from './pages/AdminDashboardPage.jsx'
+import DeliveriesPage from './pages/DeliveriesPage.jsx'
+import ReportsPage from './pages/ReportsPage.jsx'
 import IndexRedirect from './components/IndexRedirect.jsx'
 
 export const router = createBrowserRouter([
@@ -55,6 +57,18 @@ export const router = createBrowserRouter([
                         element: <RequireAuth allowedRoles={['admin']} />,
                         children: [
                             { path: 'admin', element: <AdminDashboardPage /> },
+                        ],
+                    },
+                    {
+                        element: <RequireAuth allowedRoles={['restaurant_owner', 'driver', 'admin']} />,
+                        children: [
+                            { path: 'deliveries', element: <DeliveriesPage /> },
+                        ],
+                    },
+                    {
+                        element: <RequireAuth allowedRoles={['restaurant_owner', 'admin']} />,
+                        children: [
+                            { path: 'reports', element: <ReportsPage /> },
                         ],
                     },
                 ],
