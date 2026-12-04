@@ -535,6 +535,24 @@ Tests can be run with the following command in your terminal:
 ```bash
 pytest -v
 ```
+To test out different account, here are some login and different id 
+- customer account: 
+  - Email:test@example.com 
+  - Password: password 
+  - customer_id: 01a1e9a4-021a-7f27-8546-c524b7f1ae7b
+- restaurant owner account: kinfolk
+  - Email: owner@kinfolk.com
+  - Password: password
+  - restaurant_id: 01a1e9a5-f414-7737-92c7-2ad43ff87b1c
+- driver account:
+  - Email: new@gmail.com
+  - Password: newPw
+  - driver_id: 01a24055-fef0-7fff-9d8a-01b02a0ce956
+- admin account:
+  - Email: admin@pilates.com
+  - Password: password
+- delivery_id: 01a242b3-49f9-7654-beb8-3babc3a97bf5
+- order_id: 01a242b0-bb6a-7740-9907-6704ea367388
 
 ## Repository Structure
 
@@ -571,9 +589,8 @@ Food-Delivery-project/
 │   │   └── Team-Meeting-2026-10-26.md
 │   ├── Software-Architecture.md
 │   └── Software-Requirements-Specification.md
-├── frontend/
-│   ├── css/
-│   └── js/
+├── expF/
+│   ├── react/
 ├── tests/
 ├── PROVENANCE.md
 ├── .gitignore

@@ -26,12 +26,22 @@ function Header() {
                     <>
                         <Link to="/owner">Restaurant dashboard</Link>
                         <Link to="/orders">Orders</Link>
+                        <Link to="/deliveries">Deliveries</Link>
+                        <Link to="/reports">Reports</Link>
+                        <Link to="/account">My account</Link>
+                    </>
+                )}
+                {user?.role === 'driver' && (
+                    <>
+                        <Link to="/deliveries">Deliveries</Link>
                         <Link to="/account">My account</Link>
                     </>
                 )}
                 {user?.role === 'admin' && (
                     <>
                         <Link to="/admin">Admin</Link>
+                        <Link to="/deliveries">Deliveries</Link>
+                        <Link to="/reports">Reports</Link>
                         <Link to="/account">My account</Link>
                     </>
                 )}

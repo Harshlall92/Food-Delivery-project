@@ -349,3 +349,84 @@ address {
     flex-direction: column;
   }
 }
+
+
+/* Deliveries and reports */
+.status-badge {
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  background: #f1e9e0;
+  color: var(--text-strong);
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-transform: capitalize;
+  white-space: nowrap;
+}
+
+.status-badge.status-assigned { background: #efe6ff; color: #4d2a85; }
+.status-badge.status-picked-up { background: #fff0d9; color: #8a4b05; }
+.status-badge.status-delivered { background: #dff3e7; color: var(--success); }
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 1rem;
+}
+
+.stat-card {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.stat-card strong {
+  color: var(--text-strong);
+  font-size: 1.8rem;
+}
+
+.bar-list {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bar-list li {
+  display: grid;
+  grid-template-columns: minmax(7rem, 14rem) 1fr minmax(3rem, auto);
+  align-items: center;
+  gap: 1rem;
+}
+
+.bar-label {
+  text-transform: capitalize;
+}
+
+.bar-track {
+  height: 0.9rem;
+  border-radius: 999px;
+  background: #f1e9e0;
+  overflow: hidden;
+}
+
+.bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.bar-value {
+  text-align: right;
+}
+
+@media (max-width: 40rem) {
+  .bar-list li {
+    grid-template-columns: 1fr auto;
+  }
+
+  .bar-track {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+}

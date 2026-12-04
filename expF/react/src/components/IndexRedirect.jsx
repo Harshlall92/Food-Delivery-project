@@ -8,5 +8,6 @@ export default function IndexRedirect() {
   if (!user) return <Navigate to="/login" replace />
   if (user.role === 'customer') return <Navigate to="/restaurants" replace />
   if (user.role === 'restaurant_owner') return <Navigate to="/owner" replace />
+  if (user.role === 'driver') return <Navigate to="/deliveries" replace />
   return <Navigate to="/admin" replace />
 }
