@@ -96,3 +96,4 @@ class InvalidOrderTransitionError(ServiceError):
 
 class OrderNotCancellableError(InvalidOrderTransitionError):
     """Raised when an order is cancelled from a status that does not allow cancellation."""
+    pass
