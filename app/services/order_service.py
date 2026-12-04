@@ -50,7 +50,7 @@ def validate_status_transition(current: OrderStatus, new: OrderStatus, *, via_de
     if new not in allowed:
         allowed_text = ", ".join(sorted(allowed)) if allowed else "none, it is a final status"
         raise InvalidOrderTransitionError(
-            f"Cannot change order status from '{current} to '{new}'. Allowed next statuses: {allowed_text}."
+            f"Cannot change order status from '{current}' to '{new}'. Allowed next statuses: {allowed_text}."
         )
     if(current, new) in DELIVERY_ONLY_TRANSITIONS and not via_delivery:
         raise InvalidOrderTransitionError(
