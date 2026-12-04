@@ -181,7 +181,7 @@ Endpoints for creating, retrieving, updating, and deleting restaurants are avail
     - `403 Forbidden` - The user does not have permission to access the resource (is not a customer or admin)
     - `404 Not Found` - The restaurant with the given ID does not exist
   
-- `PATCG /{restaurant_id}` - Partially updates the details of a specific restaurant, including its name, address, and cuisine.
+- `PATCH /{restaurant_id}` - Partially updates the details of a specific restaurant, including its name, address, and cuisine.
   - **Permitted roles:** Admin
   - **Path parameter:** `restaurant_id` (string)
   - **Request body** (`RestaurantUpdate`): `{ "name": str (optional), "address": str (optional), "cuisine": str (optional) }`
@@ -355,7 +355,7 @@ Endpoints for user-related operations are available under the `/api/users/` path
     - `409 Conflict` - A cart item belongs to a different restaurant than the cart
     - `422 Unprocessable Entity` - Invalid request body, the cart is empty, or the restaurant or a menu item is missing or inactive
 
-- `PATCH /{order_id}/status` - Updates the status of an existing order.
+- `PATCH /{order_id}/status` - Moves an order to its next status. Allowed transitions: `pending` → `confirmed` or `cancelled`; `confirmed` → `preparing` or `cancelled`; `preparing` → `ready`. `ready` → `picked up` and `picked up` → `delivered` only happen through the order's delivery. `delivered` and `cancelled` are final.
   - **Path parameter:** `order_id` (string)
   - **Request body** (`OrderStatusUpdate`): `{ "status": str }`, one of `pending`, `confirmed`, `preparing`, `ready`, `picked up`, `delivered`, `cancelled`
   - **Responses:**
@@ -364,7 +364,19 @@ Endpoints for user-related operations are available under the `/api/users/` path
     - `401 Unauthorized` - The user is not authenticated
     - `403 Forbidden` - The user does not have permission to update the order status (is not the restaurant owner or an admin)
     - `404 Not Found` - The order does not exist
+    - `409 Conflict` - The transition is not allowed from the order's current status (the order is unchanged)
     - `422 Unprocessable Entity` - The status is not an allowed value, or the request body is malformed
+
+- `POST /{order_id}/cancel` - Cancels an order. Customers can cancel their own orders, restaurant owners their restaurant's orders, and admins any order.
+  - **Path parameter:** `order_id` (string)
+  - **Request body:** None
+  - **Responses:**
+    - `200 OK` - Returns the cancelled `Order`
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not own the order (or its restaurant)
+    - `404 Not Found` - The order does not exist
+    - `409 Conflict` - The order is not `pending` or `confirmed` (the order is unchanged)
 
 - `GET /` - Lists orders with their customer name, restaurant name, and items. Filters are optional and can be combined; with none, all orders are returned.
   - **Query parameters (optional):** `customer_id` (string), `restaurant_id` (string), `status` (one of `pending`, `confirmed`, `preparing`, `ready`, `picked up`, `delivered`, `cancelled`)

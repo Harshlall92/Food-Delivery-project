@@ -23,11 +23,52 @@ from app.services.exceptions import (
     MenuItemNotFoundError,
     RestaurantNotFoundError,
     InvalidOrderStatusError,
-    OrderNotFoundError
+    InvalidOrderTransitionError,
+    OrderNotFoundError,
+    OrderNotCancellableError
 )
 from app.repositories.exceptions import MenuItemNotFoundError as RepoMenuItemNotFoundError
 from app.repositories.exceptions import RestaurantNotFoundError as RepoRestaurantNotFoundError
 
+ORDER_STATUS_TRANSITIONS: dict[OrderStatus, set[OrderStatus]] = {
+    "pending": {"confirmed", "cancelled"},
+    "confirmed": {"preparing", "cancelled"},
+    "preparing": {"ready"},
+    "ready": {"picked up"},
+    "picked up": {"delivered"},
+    "delivered": set(),
+    "cancelled": set(),
+}
+
+DELIVERY_ONLY_TRANSITIONS: set[tuple[OrderStatus, OrderStatus]] = {
+    ("ready", "picked up"),
+    ("picked up", "delivered"), 
+}
+
+def validate_status_transition(current: OrderStatus, new: OrderStatus, *, via_delivery: bool = False) -> None:
+    allowed = ORDER_STATUS_TRANSITIONS[current]
+    if new not in allowed:
+        allowed_text = ", ".join(sorted(allowed)) if allowed else "none, it is a final status"
+        raise InvalidOrderTransitionError(
+            f"Cannot change order status from '{current}' to '{new}'. Allowed next statuses: {allowed_text}."
+        )
+    if(current, new) in DELIVERY_ONLY_TRANSITIONS and not via_delivery:
+        raise InvalidOrderTransitionError(
+            f"Changing order status from '{current}' to '{new}' is done through the order's delivery."
+        )
+
+def _ensure_can_access_order(order: Order, current_user: CurrentUser) -> None:
+    if current_user.role == "customer" and order.customer_id != current_user.id:
+        raise InvalidRoleError(f"Customer with id {current_user.id} does not own this order.")
+
+    if current_user.role == "restaurant_owner" and order.restaurant_id != current_user.restaurant_id:
+        raise InvalidRoleError(f"Restaurant owner with id {current_user.id} does not own the restaurant for this order.")
+
+async def _save_status(order_repository: OrderRepository, order: Order, new_status: OrderStatus) -> Order:
+    updated = await order_repository.update_record(order.id, order.model_copy(update={"status": new_status}))
+    if updated is None:
+        raise OrderNotFoundError(f"Order with id {order.id} not found for update.")
+    return updated
 
 async def checkout_cart(
         order_repository: OrderRepository,
@@ -114,16 +155,36 @@ async def update_order_status(
     if order is None:
         raise OrderNotFoundError(f"Order with id {order_id} not found.")
 
-    if current_user.role == "restaurant_owner" and order.restaurant_id != current_user.restaurant_id:
-        raise InvalidRoleError(f"Restaurant owner with id {current_user.id} does not own the restaurant for this order.")
+    _ensure_can_access_order(order, current_user)
 
     if data.status not in get_args(OrderStatus):
         raise InvalidOrderStatusError(f"Status {data.status} is not a valid order status.")
 
-    updated = await order_repository.update_record(order_id, order.model_copy(update={"status": data.status}))
-    if updated is None:
-        raise OrderNotFoundError(f"Order with id {order_id} not found for update.")
-    return updated
+    validate_status_transition(order.status, data.status)
+    
+    return await _save_status(order_repository, order, data.status)
+
+async def cancel_order(
+        order_repository: OrderRepository,
+        order_id: str,
+        current_user: CurrentUser,
+        ) -> Order:
+    
+    order = await order_repository.get_by_id(order_id)
+    if order is None:
+        raise OrderNotFoundError(f"Order with id {order_id} not found.")
+
+    _ensure_can_access_order(order, current_user)
+
+    try:
+        validate_status_transition(order.status, "cancelled")
+    except InvalidOrderTransitionError: 
+        raise OrderNotCancellableError(
+            f"Order with id {order_id} cannot be cancelled because it is '{order.status}'. "
+            "Only pending or confirmed orders can be cancelled."
+        )
+
+    return await _save_status(order_repository, order, "cancelled")
 
 async def _build_order_response(
         order: Order,
@@ -175,11 +236,7 @@ async def get_order(
     if order is None:
         raise OrderNotFoundError(f"Order with id {order_id} not found.")
 
-    if current_user.role == "customer" and order.customer_id != current_user.id:
-        raise InvalidRoleError(f"Customer with id {current_user.id} does not own this order.")
-
-    if current_user.role == "restaurant_owner" and order.restaurant_id != current_user.restaurant_id:
-        raise InvalidRoleError(f"Restaurant owner with id {current_user.id} does not own the restaurant for this order.")
+    _ensure_can_access_order(order, current_user)
 
     return await _build_order_response(
         order, order_item_repository, user_repository, restaurant_repository, menu_item_repository

@@ -69,3 +69,11 @@ class CartRestaurantMismatchError(ServiceError):
 class InactiveRestaurantError(ServiceError):
     """Raised when a restaurant is not active."""
     pass
+
+class InvalidOrderTransitionError(ServiceError):
+    """Raised when an order cannot move from its current status to the requested status."""
+    pass
+
+class OrderNotCancellableError(InvalidOrderTransitionError):
+    """Raised when an order is cancelled from a status that does not allow cancellation."""
+    pass
