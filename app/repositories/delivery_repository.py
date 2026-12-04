@@ -8,7 +8,7 @@ class DeliveryRepository(BaseRepository[Delivery]):
         super().__init__(file_path = FILE_PATH, model = Delivery)
 
     async def get_active_by_order_id(self, order_id: str) -> Delivery | None:
-        for delivery in self._read_all():
+        for delivery in await self.get_all():
             if delivery.order_id == order_id and delivery.status != "delivered":
                 return delivery
         return None

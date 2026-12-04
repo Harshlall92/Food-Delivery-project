@@ -10,10 +10,10 @@ DeliveryTime = Annotated[datetime, PlainSerializer(lambda x: x.isoformat(), retu
 class Delivery(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid7()), frozen=True)
     order_id: str
-    driver_id: str
+    driver_id: str | None = None
     status: DeliveryStatus = "unassigned"
     start_time: DeliveryTime = Field(default_factory=datetime.now)
-    end_time: str 
+    end_time: str | None = None
 
 class DeliveryStatusUpdate(BaseModel):
     status: DeliveryStatus
@@ -27,7 +27,7 @@ class DeliveryDriverUpdate(BaseModel):
 class DeliveryResponce(BaseModel):
     delivery_id: str
     order_id: str
-    driver_id: str
+    driver_id: str | None = None
     status: DeliveryStatus 
     start_time: DeliveryTime
-    end_time: str 
+    end_time: str | None = None

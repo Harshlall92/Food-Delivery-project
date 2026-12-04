@@ -19,8 +19,8 @@ from app.services.exceptions import (
 )
 
 router = APIRouter(
-    prefix = "/api/deliveres",
-    tags = ["delivery"]
+    prefix = "/api/deliveries",
+    tags = ["delivery"],
 )
 @router.post(
     "",
