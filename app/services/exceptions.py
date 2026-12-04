@@ -69,3 +69,20 @@ class CartRestaurantMismatchError(ServiceError):
 class InactiveRestaurantError(ServiceError):
     """Raised when a restaurant is not active."""
     pass
+
+class DeliveryNotFoundError(ServiceError):
+    """Raised when a delivery is not found"""
+    pass
+
+class OrderNotReadyError(ServiceError):
+    """Rasied when the status is not on ready"""
+    pass 
+class ActiveDeliveryExistsError(ServiceError):
+    """Rasied when trying to make a delivery with already exisiting id"""
+    pass
+class DriverNotFoundError(ServiceError):
+    """Raised when driver id is not found"""
+    pass
+class InvalidDeliveryTransitionError(ServiceError):
+    """Rasied when skiping or backward transtion state in delivery workflow"""
+    pass
