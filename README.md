@@ -100,6 +100,15 @@ API documentation can be found at: `/docs`
 - `GET /restaurants/{restaurant_id}` - Return the detail to a specfic restaurant
 - `GET /update-restaurjants/{restaurant_id}` - Returns the update new restaurant page
 
+- `GET /api/token` - Returns a JWT access token for authenticated users.
+  - **Request body** (`OAuth2PasswordRequestForm`): `{"username": str, "password": str}`
+  - Note that the form data accepts a `username` field, but the API uses the `email` field for authentication. The `username` field should contain the user's email address.
+  - **Responses:**
+    - `200 OK` - Returns a JSON object with the access token and token type.
+    - `400 Bad Request` - The request is malformed, missing required parameters, or the user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to access the resource (is not an admin)
+
 #### Restaurant API Endpoints
 
 Endpoints for creating, retrieving, updating, and deleting restaurants are available under the `/api/restaurants/` path.
