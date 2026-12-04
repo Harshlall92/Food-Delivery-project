@@ -89,19 +89,135 @@ API documentation can be found at: `/docs`
 
 - `GET /` - Returns the home page for UI
 - `GET /health` - Returns a health check message.
+  - **Responses:**
+  - `200 OK` - Returns a JSON object with a message indicating that the API is healthy.
+  - `400 Bad Request` - The request is malformed, missing required parameters, or the user is inactive
+  - `401 Unauthorized` - The user is not authenticated
+  - `403 Forbidden` - The user does not have permission to access the resource (is not an admin)
 
-- `GET /api/restaurants` - Returns a list of all restaurants.
-- `GET /api/restaurants/search` - Retrieves restaurants that contain the given name
-- `GET /api/restaurants/filter` - Retrieves restaurants that serve the given cuisine
-- `GET /api/restaurants/{restaurant_id}` - Returns the full details of a restaurant, including its name, address, cuisine, and menu items.
 - `GET /restaurants` - Return the restaurant page
 - `GET /restaurants/new` - Return the create new restaurant page
 - `GET /restaurants/{restaurant_id}` - Return the detail to a specfic restaurant
-- `GET /update-restaurants/{restaurant_id}` - Returns the update new restaurant page
-- `POST /api/restaurants` - Creates a new restaurant.
-- `POST /api/restaurants/{restaurant_id}/menu_items` - Creates a new menu item for a specific restaurant.
-- `PATCH /api/restaurants/{restaurant_id}` - Changes the one or multiple fields of a existing restaurants(id not included)
-- `PATCH /api/restaurants/{restaurant_id}/menu_items/{menu_item_id}` - Changes the one or multiple fields of a existing restaurant's menus items
+- `GET /update-restaurjants/{restaurant_id}` - Returns the update new restaurant page
+
+#### Restaurant API Endpoints
+
+Endpoints for creating, retrieving, updating, and deleting restaurants are available under the `/api/restaurants/` path.
+
+**Root:** `/api/restaurants`
+
+- `GET /` - Retrieves a list of all restaurants.
+  - **Permitted roles:** Customer, Admin
+  - **Request body:** None
+  - **Responses:**
+    - `200 OK` - Returns a list of `Restaurant` objects.
+    - `400 Bad Request` - The request is malformed, missing required parameters, or the user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to access the resource (is not a customer or admin)
+
+- `GET /search` - Retrieves restaurants that contain the given name.
+  - **Permitted roles:** Customer, Admin
+  - **Query parameter:** `name` (string)
+  - **Request body:** None
+  - **Responses:**
+    - `200 OK` - Returns a list of `Restaurant` objects matching the search criteria.
+    - `400 Bad Request` - The request is malformed, missing required parameters, or the user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to access the resource (is not a customer or admin)
+    - `404 Not Found` - No restaurants found matching the search criteria
+    - `422 Unprocessable Entity` - The request body is invalid or missing required fields
+
+- `GET /filter` - Retrieves restaurants that serve the given cuisine.
+  - **Permitted roles:** Customer, Admin
+  - **Query parameter:** `cuisine` (string)
+  - **Request body:** None
+  - **Responses:**
+    - `200 OK` - Returns a list of `Restaurant` objects serving the given cuisine.
+    - `400 Bad Request` - The request is malformed, missing required parameters, or the user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to access the resource (is not a customer or admin)
+    - `404 Not Found` - No restaurants found serving the given cuisine
+    - `422 Unprocessable Entity` - The request body is invalid or missing required fields
+
+- `POST /` - Creates a new restaurant.
+  - **Permitted roles:** Restaurant Owner, Admin
+  - **Request body** (`RestaurantCreate`): `{ "name": str, "address": str, "cuisine": str }`
+  - **Responses:**
+    - `201 Created` - Returns the created `Restaurant` object.
+    - `400 Bad Request` - The request is malformed, missing required parameters, or the user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to access the resource (is not an admin)
+    - `422 Unprocessable Entity` - The request body is invalid or missing required fields
+  
+- `GET /me` - Retrieves the full details of the restaurant owned by the user
+  - **Permitted roles:** Restaurant Owner
+  - **Request body:** None
+  - **Responses:**
+    - `200 OK` - Returns the `Restaurant` object owned by the user.
+    - `400 Bad Request` - The request is malformed, missing required parameters, or the user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to access the resource (is not a restaurant owner)
+    - `404 Not Found` - The restaurant owned by the user does not exist
+  
+- `PATCH /me` - Partially updates the details of the restaurant owned by the user.
+  - **Permitted roles:** Restaurant Owner
+  - **Request body** (`RestaurantUpdate`): `{ "name": str (optional), "address": str (optional), "cuisine": str (optional) }`
+  - **Responses:**
+    - `200 OK` - Returns the updated `Restaurant` object.
+    - `400 Bad Request` - The request is malformed, missing required parameters, or the user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to access the resource (is not a restaurant owner)
+    - `404 Not Found` - The restaurant owned by the user does not exist
+    - `422 Unprocessable Entity` - The request body is invalid
+
+- `GET /{restaurant_id}` - Retrieves the full details of a specific restaurant, including its name, address, cuisine, and menu items.
+  - **Permitted roles:** Customer, Admin
+  - **Path parameter:** `restaurant_id` (string)
+  - **Request body:** None
+  - **Responses:**
+    - `200 OK` - Returns the `Restaurant` object with its menu items.
+    - `400 Bad Request` - The request is malformed, missing required parameters, or the user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to access the resource (is not a customer or admin)
+    - `404 Not Found` - The restaurant with the given ID does not exist
+  
+- `PATCG /{restaurant_id}` - Partially updates the details of a specific restaurant, including its name, address, and cuisine.
+  - **Permitted roles:** Admin
+  - **Path parameter:** `restaurant_id` (string)
+  - **Request body** (`RestaurantUpdate`): `{ "name": str (optional), "address": str (optional), "cuisine": str (optional) }`
+  - **Responses:**
+    - `200 OK` - Returns the updated `Restaurant` object.
+    - `400 Bad Request` - The request is malformed, missing required parameters, or the user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to access the resource (is not an admin)
+    - `404 Not Found` - The restaurant with the given ID does not exist
+    - `422 Unprocessable Entity` - The request body is invalid
+
+##### Menu Item API Endpoints
+
+- `POST /{restaurant_id}/menu` - Creates a new menu item for a specific restaurant.
+  - **Permitted roles:** Restaurant Owner, Admin
+  - **Path parameter:** `restaurant_id` (string)
+  - **Request body** (`MenuItemCreate`): `{ "name": str, "description": str, "price": float }`
+  - **Responses:**
+    - `201 Created` - Returns the created `MenuItem` object.
+    - `400 Bad Request` - The request is malformed, missing required parameters, or the user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to access the resource (is not a restaurant owner or admin) or the restaurant is not owned by the user
+    - `404 Not Found` - The restaurant with the given ID does not exist
+    - `422 Unprocessable Entity` - The request body is invalid or missing required fields
+
+- `PATCH /{restaurant_id}/menu/{menu_item_id}` - Partially updates the details of a specific menu item for a specific restaurant.
+  - **Permitted roles:** Restaurant Owner, Admin
+  - **Path parameters:** `restaurant_id` (string), `menu_item_id` (string)
+  - **Request body** (`MenuItemUpdate`): `{ "name": str (optional), "description": str (optional), "price": float (optional) }`
+  - **Responses:**
+    - `200 OK` - Returns the updated `MenuItem` object.
+    - `400 Bad Request` - The request is malformed, missing required parameters, or the user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to access the resource (is not a restaurant owner or admin) or the restaurant is not owned by the user
+    - `404 Not Found` - The restaurant or menu item with the given IDs does not exist
+    - `422 Unprocessable Entity` - The request body is invalid or missing required fields
 
 #### User API Endpoints
 
@@ -109,12 +225,74 @@ Endpoints for user-related operations are available under the `/api/users/` path
 
 **Root:** `/api/users`
 
-- `POST /c` - Creates a new customer account.
-- `PATCH /c/{user_id}` - Updates an existing customer account.
-- `POST /c/{user_id}` - Adds a new address to an existing customer account.
-- `PATCH /c/{user_id}/{address_label}` - Updates an existing address for a customer account.
-- `POST /r` - Creates a new restaurant owner account.
-- `PATCH /r/{user_id}` - Updates an existing restaurant owner account.
+##### Customer Account API Endpoints
+
+**Root:** `/api/users/c`
+
+- `POST /` - Creates a new customer account.
+  - **Request body** (`UserCreate`): `{"email": str, "password": str, "confirm_password": str, "first_name": str, "last_name": str}`
+  - **Responses:**
+    - `201 Created` - Returns the created `Customer` object.
+    - `409 Conflict` - A customer with the given email already exists.
+    - `422 Unprocessable Entity` - The request body is invalid or missing required fields 
+
+- `PATCH /{user_id}` - Updates an existing customer account.
+  - **Path parameter:** `user_id` (string)
+  - **Request body** (`UserUpdate`): `{"email": str (optional), "password": str (optional), "confirm_password": str (optional), "first_name": str (optional), "last_name": str (optional), active: bool (optional)}`
+  - **Responses:**
+    - `200 OK` - Returns the updated `Customer` object.
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to update the account (is not the account owner or an admin)
+    - `404 Not Found` - The customer with the given ID does not exist.
+    - `409 Conflict` - A customer with the given email already exists.
+    - `422 Unprocessable Entity` - The request body is invalid or missing required fields
+
+- `POST /{user_id}` - Adds a new address to an existing customer account.
+  - **Path parameter:** `user_id` (string)
+  - **Request body** (`CustomerAddress`): `{"label": str, "address_line_1": str, "address_line_2": str (optional), "city": str, "province": str (capitalized two character province code), "postal code": str (capitalized postal code in the format A1A 1A1)}`
+  - **Responses:**
+    - `201 Created` - Returns the updated `Customer` object with the new address.
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to add an address (is not the account owner or an admin)
+    - `404 Not Found` - The customer with the given ID does not exist.
+    - `409 Conflict` - An address with the given label already exists for the customer.
+    - `422 Unprocessable Entity` - The request body is invalid or missing required fields
+
+- `PATCH /{user_id}/{address_label}` - Updates an existing address for a customer account.
+  - **Path parameters:** `user_id` (string), `address_label` (string)
+  - **Request body** (`CustomerAddress`): `{"label": str, "address_line_1": str, "address_line_2": str (optional), "city": str, "province": str (capitalized two character province code), "postal code": str (capitalized postal code in the format A1A 1A1)}`
+  - **Responses:**
+    - `200 OK` - Returns the updated `Customer` object with the updated address.
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to update the address (is not the account owner or an admin)
+    - `404 Not Found` - The customer with the given ID or the address with the given label does not exist.
+    - `422 Unprocessable Entity` - The request body is invalid or missing required fields
+
+##### Restaurant Owner Account API Endpoints
+
+**Root:** `/api/users/r`
+
+- `POST /` - Creates a new restaurant owner account.
+  - **Request body** (`UserCreate`): `{"email": str, "password": str, "confirm_password": str, "first_name": str, "last_name": str}`
+  - **Responses:**
+    - `201 Created` - Returns the created `RestaurantOwner` object.
+    - `409 Conflict` - A restaurant owner with the given email already exists.
+    - `422 Unprocessable Entity` - The request body is invalid or missing required fields
+
+- `PATCH /{user_id}` - Updates an existing restaurant owner account.
+  - **Path parameter:** `user_id` (string)
+  - **Request body** (`RestaurantOwnerUpdate`): `{"email": str (optional), "password": str (optional), "confirm_password": str (optional), "first_name": str (optional), "last_name": str (optional), active: bool (optional), "restaurant_id": str (optional)}`
+  - **Responses:**
+    - `200 OK` - Returns the updated `RestaurantOwner` object.
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to update the account (is not the account owner or an admin)
+    - `404 Not Found` - The restaurant owner with the given ID does not exist.
+    - `409 Conflict` - A restaurant owner with the given email already exists.
+    - `422 Unprocessable Entity` - The request body is invalid or missing required fields
 
 #### Cart API Endpoints
 
@@ -124,7 +302,9 @@ Endpoints for user-related operations are available under the `/api/users/` path
   - **Request body** (`CartCreate`): `{ "customer_id": str, "menu_item_id": str, "quantity": int (optional, default 1, must be > 0) }`
   - **Responses:**
     - `201 Created` - Returns the created `Cart` (`id` = customer id, `restaurant_id`, `items`, `subtotal`)
-    - `401 Unauthorized` - The user does not exist, is not a customer, or is not active
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to create a cart (is not a customer)
     - `404 Not Found` - The menu item does not exist
     - `409 Conflict` - The customer already has an active cart
     - `422 Unprocessable Entity` - Invalid request body, or the menu item (or its restaurant) is not active
@@ -134,6 +314,9 @@ Endpoints for user-related operations are available under the `/api/users/` path
   - **Request body:** None
   - **Responses:**
     - `204 No Content` - The cart was deleted (no response body)
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to delete the cart (is not the account owner or an admin)
     - `404 Not Found` - The customer does not have an active cart
 
 - `GET /{customer_id}` - Retrieves the customer's active cart, with the restaurant name, each menu item's name, quantity and price, the total quantity, and the subtotal.
@@ -141,13 +324,19 @@ Endpoints for user-related operations are available under the `/api/users/` path
   - **Request body:** None
   - **Responses:**
     - `200 OK` - Returns a `CartResponse`
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to view the cart (is not the cart owner or an admin)
     - `404 Not Found` - The customer does not have an active cart
 
-- `POST /{customer_id}/items` - Adds a menu item to the customer's cart, or increases its quantity if it is already in the cart.
+- `POST /me` - Adds a menu item to the customer's cart, or increases its quantity if it is already in the cart.
   - **Path parameter:** `customer_id` (string)
   - **Request body** (`CartItemAdd`): `{ "menu_item_id": str, "quantity": int (optional, default 1, must be > 0) }`
   - **Responses:**
     - `200 OK` - Returns the updated `Cart` (`id` = customer id, `restaurant_id`, `items`, `subtotal`)
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to add to the cart (is not the cart owner)
     - `404 Not Found` - The customer does not have an active cart, or the menu item does not exist
     - `422 Unprocessable Entity` - Invalid request body, the menu item is unavailable, or the menu item belongs to a different restaurant than the cart
 
@@ -159,6 +348,9 @@ Endpoints for user-related operations are available under the `/api/users/` path
   - **Request body** (`OrderCreate`): `{ "customer_id": str }`
   - **Responses:**
     - `201 Created` - Returns the created `Order` (`id`, `customer_id`, `restaurant_id`, `order_date`, `status` = `pending`, `total`)
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to create an order (is not a customer)
     - `404 Not Found` - The customer does not exist, is not an active customer, or has no active cart
     - `409 Conflict` - A cart item belongs to a different restaurant than the cart
     - `422 Unprocessable Entity` - Invalid request body, the cart is empty, or the restaurant or a menu item is missing or inactive
@@ -168,6 +360,9 @@ Endpoints for user-related operations are available under the `/api/users/` path
   - **Request body** (`OrderStatusUpdate`): `{ "status": str }`, one of `pending`, `confirmed`, `preparing`, `ready`, `picked up`, `delivered`, `cancelled`
   - **Responses:**
     - `200 OK` - Returns the updated `Order` (`id`, `customer_id`, `restaurant_id`, `order_date`, `status`, `total`)
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to update the order status (is not the restaurant owner or an admin)
     - `404 Not Found` - The order does not exist
     - `422 Unprocessable Entity` - The status is not an allowed value, or the request body is malformed
 
@@ -176,6 +371,9 @@ Endpoints for user-related operations are available under the `/api/users/` path
   - **Request body:** None
   - **Responses:**
     - `200 OK` - Returns a list of `OrderResponse` (an empty list if no orders match)
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to view the orders in the query (is not the customer, restaurant owner, or an admin)
     - `422 Unprocessable Entity` - A query parameter or status value is invalid
 
 - `GET /{order_id}` - Retrieves an order with its customer name, restaurant name, and items.
@@ -183,6 +381,9 @@ Endpoints for user-related operations are available under the `/api/users/` path
   - **Request body:** None
   - **Responses:**
     - `200 OK` - Returns an `OrderResponse` (`order_id`, `customer_name`, `restaurant_name`, `order_date`, `status`, `total`, `items`)
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to view the order (is not the customer, restaurant owner, or an admin)
     - `404 Not Found` - The order does not exist
 
 ## Representative Data

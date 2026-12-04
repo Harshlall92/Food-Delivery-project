@@ -16,12 +16,10 @@ from app.services.exceptions import (
     InvalidRoleError,
     MenuItemNotFoundError,
 )
-from tests.util.builders import create_test_cart, create_test_cart_item
+from tests.util.builders import create_test_cart, create_test_cart_item, create_test_customer, create_test_restaurant_owner
 from tests.util.fixtures import (
     anyio_backend, cart_repository, menu_item_repository, restaurant_repository, user_repository,
 )
-from tests.util.helpers import create_test_customer, create_test_restaurant_owner
-
 
 class TestRetrieveCart:
 

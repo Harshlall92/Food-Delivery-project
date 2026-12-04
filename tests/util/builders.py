@@ -1,6 +1,12 @@
+from typing_extensions import Literal
+
 from app.schemas.cart import *
 
-from app.schemas.order import Order, OrderItem
+from app.schemas.common import CanadianProvinceCode
+from app.schemas.menu_item import MenuItem
+from app.schemas.order import Order, OrderItem, OrderStatus
+from app.schemas.restaurant import Restaurant
+from app.schemas.user import Admin, Customer, CustomerAddress, RestaurantOwner, AnyUser
 
 def create_test_cart_item(
         menu_item_id: str = "test_menu_item_001",
@@ -38,7 +44,7 @@ def create_test_cart_item_add(
 def create_test_order(
         customer_id: str = "test_customer_001",
         restaurant_id: str = "test_restaurant_001",
-        status: str = "pending",
+        status: OrderStatus = "pending",
         total: Decimal | str = "10.00"
         ) -> Order:
     return Order(
@@ -59,4 +65,119 @@ def create_test_order_item(
         menu_item_id=menu_item_id,
         quantity=quantity,
         price_per_item=price_per_item if isinstance(price_per_item, Decimal) else Decimal(price_per_item)
+    )
+
+PASSWORD = "testpw"
+
+def create_test_customer(
+        *,
+        email = "customer@example.com",
+        password: str = PASSWORD,
+        first_name: str = "Test",
+        last_name: str = "User",
+        addresses: list[CustomerAddress] | None = None,
+        active: bool = True,
+        payment_method: str | None = None
+        ) -> Customer:
+    return Customer(
+        email=email,
+        password=password,
+        first_name=first_name,
+        last_name=last_name,
+        addresses=addresses or [],
+        active=active,
+        payment_method=payment_method
+    )
+
+def create_test_restaurant_owner(
+        *,
+        email: str = "test@example.com",
+        password: str = PASSWORD,
+        first_name: str = "Test",
+        last_name: str = "User",
+        active: bool = True,
+        restaurant_id: str | None = None
+        ) -> RestaurantOwner:
+    return RestaurantOwner(
+        email=email,
+        password=password,
+        first_name=first_name,
+        last_name=last_name,
+        active=active,
+        restaurant_id=restaurant_id
+    )
+
+def create_test_admin(
+        *,
+        email: str = "admin@example.com",
+        password: str = PASSWORD,
+        first_name: str = "Test",
+        last_name: str = "Admin",
+        active: bool = True,
+        permissions: list[str] | None = None 
+) -> Admin:
+    return Admin(
+        email=email,
+        password=password,
+        first_name=first_name,
+        last_name=last_name,
+        active=active,
+        permissions=permissions or []
+    )
+
+def create_user_with_role(role: Literal["customer", "restaurant_owner", "admin"], **kwargs) -> AnyUser:
+    if role == "customer":
+        return create_test_customer(**kwargs)
+    elif role == "restaurant_owner":
+        return create_test_restaurant_owner(**kwargs)
+    elif role == "admin":
+        return create_test_admin(**kwargs)
+    else:
+        raise ValueError(f"Invalid role: {role}")
+
+def create_test_restaurant(
+        *,
+        name: str = "Test Restaurant",
+        address: str = "123 Test St",
+        cuisine: str = "Test Cuisine",
+        active: bool = True
+) -> Restaurant:
+    return Restaurant(
+        name=name,
+        address=address,
+        cuisine=cuisine,
+        active=active
+    )
+
+def create_test_menu_item(
+        restaurant_id: str,
+        *,
+        name: str = "Test Menu Item",
+        description: str = "This is a test menu item.",
+        price: float = 9.99,
+        available: bool = True
+) -> MenuItem:
+    return MenuItem(
+        restaurant_id=restaurant_id,
+        name=name,
+        description=description,
+        price=price,
+        available=available
+    )
+
+def create_test_customer_address(*,
+        label: str = "Home",
+        address_line_1: str = "123 Test St",
+        address_line_2: str | None = None,
+        city: str = "Test City",
+        province: CanadianProvinceCode = "BC",
+        postal_code: str = "A1A 1A1"
+) -> CustomerAddress:
+    return CustomerAddress(
+        label=label,
+        address_line_1=address_line_1,
+        address_line_2=address_line_2,
+        city=city,
+        province=province,
+        postal_code=postal_code
     )

@@ -1,115 +1,496 @@
 import asyncio
-
 import pytest
+from fastapi import status
 from fastapi.testclient import TestClient
 
 from app.main import app
 from app.repositories.cart_repository import CartRepository
-from app.repositories.menu_item_repository import MenuItemRepository
-from app.repositories.restaurant_repository import RestaurantRepository
-from app.repositories.user_repository import UserRepository
-from app.schemas.menu_item import MenuItem
-from app.schemas.restaurant import Restaurant
-from tests.util.builders import create_test_cart
-from tests.util.fixtures import (
-    mocked_cart_repository, mocked_menu_item_repository,
-    mocked_restaurant_repository, mocked_user_repository,
-)
-from tests.util.helpers import create_test_customer, create_test_restaurant_owner
+from tests.util.builders import create_test_admin, create_test_cart, create_test_cart_item, create_test_restaurant, create_test_menu_item, create_user_with_role, create_test_customer, create_test_restaurant_owner
+from tests.util.fixtures import *
+from tests.util.helpers import add_cart_to_repository, add_restaurant_to_repository, add_menu_item_to_repository, add_user_to_repository, auth_header
 
 client = TestClient(app)
 
-CUSTOMER_ID = "01a1e9a4-021a-7f27-8546-c524b7f1ae7b"
-MISSING_ID = "00000000-0000-0000-0000-000000000000"
+class CartTestEnvironment:
 
-@pytest.fixture
-def setup_test(mocked_cart_repository):
-    pass
+    def __init__(self):
+        self.active_restaurant = create_test_restaurant()
+        self.inactive_restaurant = create_test_restaurant(name="Closed", active=False)
+        add_restaurant_to_repository(self.active_restaurant)
+        add_restaurant_to_repository(self.inactive_restaurant)
+
+        self.available_item_1 = create_test_menu_item(restaurant_id=self.active_restaurant.id, name="Available Item 1", price=5.0)
+        self.available_item_2 = create_test_menu_item(restaurant_id=self.active_restaurant.id, name="Available Item 2", price=10.0)
+        self.unavailable_item = create_test_menu_item(restaurant_id=self.active_restaurant.id, name="Unavailable Item", price=7.0, available=False)
+        self.item_in_inactive_restaurant = create_test_menu_item(restaurant_id=self.inactive_restaurant.id, name="Item in Inactive Restaurant", price=8.0)
+        for item in (self.available_item_1, self.available_item_2, self.unavailable_item, self.item_in_inactive_restaurant):
+            add_menu_item_to_repository(item)
+
+@pytest.fixture(autouse=True)
+def setup_test(choose_repositories):
+    choose_repositories("cart", "menu_item", "restaurant", "user")
+    return CartTestEnvironment()
+
+def cart_item_add_payload(menu_item_id: str, *, quantity: int = 1):
+    return {
+        "menu_item_id": menu_item_id,
+        "quantity": quantity
+    }
+
+@pytest.mark.parametrize(
+    "authorization_header",
+    [None, "", "Bearer invalid-token"]
+)
+@pytest.mark.parametrize(
+    "endpoint, method",
+    [
+        ("/api/carts", "POST"),
+        ("/api/carts/me", "POST"),
+        ("/api/carts/some-customer-id", "GET"),
+        ("/api/carts/some-customer-id", "DELETE"),
+    ]
+)
+def test_requires_authentication_for_cart_endpoints(endpoint, method, authorization_header):
+    if method == "POST":
+        response = client.post(endpoint, headers={"Authorization": authorization_header} if authorization_header else None, json=cart_item_add_payload(menu_item_id="some-menu-item-id"))
+    elif method == "GET":
+        response = client.get(endpoint, headers={"Authorization": authorization_header} if authorization_header else None)
+    elif method == "DELETE":
+        response = client.delete(endpoint, headers={"Authorization": authorization_header} if authorization_header else None)
+    else:
+        pytest.fail(f"Unsupported method: {method}")
+
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+@pytest.mark.parametrize(
+    "endpoint, method",
+    [
+        ("/api/carts", "POST"),
+        ("/api/carts/me", "POST"),
+        ("/api/carts/some-customer-id", "GET"),
+        ("/api/carts/some-customer-id", "DELETE"),
+    ]
+)
+def test_authenticated_endpoints_require_active_user(setup_test, endpoint, method):
+    inactive_customer = create_test_customer(active=False)
+    add_user_to_repository(inactive_customer)
+
+    if method == "POST":
+        response = client.post(endpoint, headers=auth_header(inactive_customer), json=cart_item_add_payload(menu_item_id="some-menu-item-id"))
+    elif method == "GET":
+        response = client.get(endpoint, headers=auth_header(inactive_customer))
+    elif method == "DELETE":
+        response = client.delete(endpoint, headers=auth_header(inactive_customer))
+    else:
+        pytest.fail(f"Unsupported method: {method}")
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+
 
 class TestDeleteCartEndpoint:
 
-    def test_delete_cart_full_workflow(self, setup_test):
-        asyncio.run(CartRepository().add_record(create_test_cart(customer_id=CUSTOMER_ID)))
+    def parametrize_endpoint(self, customer_id):
+        return f"/api/carts/{customer_id}"
 
-        response = client.delete(f"/api/carts/{CUSTOMER_ID}")
-        assert response.status_code == 204
+    def test_permits_correct_customer_and_deletes_cart(self, setup_test):
+        customer = create_test_customer()
+        add_user_to_repository(customer)
+
+        cart = create_test_cart(
+            customer_id=customer.id, restaurant_id=setup_test.active_restaurant.id,
+            items=[create_test_cart_item(menu_item_id=setup_test.available_item_1.id, quantity=1, price=setup_test.available_item_1.price)],
+            subtotal="5.0"
+        )
+        add_cart_to_repository(cart)
+
+        response = client.delete(
+            self.parametrize_endpoint(customer.id),
+            headers=auth_header(customer)
+        )
+
+        assert response.status_code == status.HTTP_204_NO_CONTENT
         assert response.content == b""
         assert asyncio.run(CartRepository().get_all()) == []
 
-        # The cart is gone, so retrieving or deleting it again returns 404
-        assert client.get(f"/api/carts/{CUSTOMER_ID}").status_code == 404
-        assert client.delete(f"/api/carts/{CUSTOMER_ID}").status_code == 404
+    def test_permits_admin_role_to_delete_any_cart(self, setup_test):
+        admin_user = create_test_admin()
+        add_user_to_repository(admin_user)
 
-    def test_delete_cart_not_found_returns_404(self, setup_test):
-        response = client.delete(f"/api/carts/{MISSING_ID}")
+        customer = create_test_customer()
+        add_user_to_repository(customer)
 
-        assert response.status_code == 404
-        assert response.json()["detail"] == f"Cart for customer with id {MISSING_ID} not found."
+        cart = create_test_cart(
+            customer_id=customer.id, restaurant_id=setup_test.active_restaurant.id,
+            items=[create_test_cart_item(menu_item_id=setup_test.available_item_1.id, quantity=1, price=setup_test.available_item_1.price)],
+            subtotal="5.0"
+        )
+        add_cart_to_repository(cart)
 
-@pytest.fixture
-def create_cart_setup(mocked_cart_repository, mocked_user_repository,
-                      mocked_restaurant_repository, mocked_menu_item_repository):
-    customer = create_test_customer(email="customer@example.com")
-    inactive_customer = create_test_customer(email="inactive@example.com").model_copy(update={"active": False})
-    owner = create_test_restaurant_owner(email="owner@example.com")
-    for user in (customer, inactive_customer, owner):
-        asyncio.run(UserRepository().add_record(user))
+        response = client.delete(
+            self.parametrize_endpoint(customer.id),
+            headers=auth_header(admin_user)
+        )
 
-    asyncio.run(RestaurantRepository().add_record(Restaurant(id="r1", name="Open", address="1 Main", cuisine="korean")))
-    asyncio.run(MenuItemRepository().add_record(MenuItem(id="m1", restaurant_id="r1", name="Pizza", price=5.0)))
-    asyncio.run(MenuItemRepository().add_record(MenuItem(id="m2", restaurant_id="r1", name="Soup", price=4.0, available=False)))
+        assert response.status_code == status.HTTP_204_NO_CONTENT
+        assert response.content == b""
+        assert asyncio.run(CartRepository().get_all()) == []
 
-    return {"customer": customer.id, "inactive": inactive_customer.id, "owner": owner.id}
+    def test_forbids_other_customers_from_deleting_cart(self, setup_test):
+        customer1 = create_test_customer(email="customer1@example.com")
+        customer2 = create_test_customer(email="customer2@example.com")
+        add_user_to_repository(customer1)
+        add_user_to_repository(customer2)
 
+        response = client.delete(
+            self.parametrize_endpoint(customer1.id),
+            headers=auth_header(customer2)
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_rejects_incorrect_role(self, setup_test):
+        owner = create_test_restaurant_owner()
+        add_user_to_repository(owner)
+
+        response = client.delete(
+            self.parametrize_endpoint("some-customer-id"),
+            headers=auth_header(owner)
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_returns_404_if_cart_not_found(self, setup_test):
+        customer = create_test_customer()
+        add_user_to_repository(customer)
+
+        response = client.delete(
+            self.parametrize_endpoint(customer.id),
+            headers=auth_header(customer)
+        )
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
 
 class TestCreateCartEndpoint:
 
-    def test_create_cart_full_workflow(self, create_cart_setup):
-        customer_id = create_cart_setup["customer"]
+    endpoint = "/api/carts"
 
-        response = client.post("/api/carts", json={"customer_id": customer_id, "menu_item_id": "m1", "quantity": 2})
+    def test_permits_customer_role_and_creates_cart(self, setup_test):
+        customer = create_test_customer()
+        add_user_to_repository(customer)
 
-        assert response.status_code == 201
-        body = response.json()
-        assert body["id"] == customer_id
-        assert body["restaurant_id"] == "r1"
-        assert body["items"] == [{"menu_item_id": "m1", "quantity": 2, "price": "5.00"}]
-        assert body["subtotal"] == "10.00"
+        response = client.post(
+            self.endpoint,
+            headers=auth_header(customer),
+            json=cart_item_add_payload(setup_test.available_item_1.id, quantity=2)
+        )
 
-        cart = client.get(f"/api/carts/{customer_id}").json()
-        assert cart["restaurant_name"] == "Open"
-        assert cart["total_quantity"] == 2
+        assert response.status_code == status.HTTP_201_CREATED
+        assert response.json()["id"] == customer.id
+        assert response.json()["subtotal"] == "10.00"
 
-    def test_create_cart_invalid_request_returns_422(self, create_cart_setup):
-        customer_id = create_cart_setup["customer"]
+    @pytest.mark.parametrize(
+        "role",
+        ["restaurant_owner", "admin"]
+    )
+    def test_forbids_non_customer_roles(self, setup_test, role):
+        user = create_user_with_role(role)
+        add_user_to_repository(user)
 
-        assert client.post("/api/carts", json={"menu_item_id": "m1"}).status_code == 422
-        assert client.post("/api/carts", json={"customer_id": "", "menu_item_id": "m1"}).status_code == 422
-        assert client.post("/api/carts", json={"customer_id": customer_id, "menu_item_id": "m1", "quantity": 0}).status_code == 422
+        response = client.post(
+            self.endpoint,
+            headers=auth_header(user),
+            json=cart_item_add_payload(menu_item_id=setup_test.available_item_1.id)
+        )
 
-    def test_create_cart_unknown_customer_returns_401(self, create_cart_setup):
-        response = client.post("/api/carts", json={"customer_id": "missing", "menu_item_id": "m1"})
-        assert response.status_code == 401
+        assert response.status_code == status.HTTP_403_FORBIDDEN
 
-    def test_create_cart_not_a_customer_returns_401(self, create_cart_setup):
-        response = client.post("/api/carts", json={"customer_id": create_cart_setup["owner"], "menu_item_id": "m1"})
-        assert response.status_code == 401
+    def test_rejects_unavailable_menu_item(self, setup_test):
+        customer = create_test_customer()
+        add_user_to_repository(customer)
 
-    def test_create_cart_inactive_customer_returns_401(self, create_cart_setup):
-        response = client.post("/api/carts", json={"customer_id": create_cart_setup["inactive"], "menu_item_id": "m1"})
-        assert response.status_code == 401
+        response = client.post(
+            self.endpoint,
+            headers=auth_header(customer),
+            json=cart_item_add_payload(setup_test.unavailable_item.id)
+        )
 
-    def test_create_cart_duplicate_returns_409(self, create_cart_setup):
-        payload = {"customer_id": create_cart_setup["customer"], "menu_item_id": "m1"}
-
-        assert client.post("/api/carts", json=payload).status_code == 201
-        assert client.post("/api/carts", json=payload).status_code == 409
-
-    def test_create_cart_menu_item_not_found_returns_404(self, create_cart_setup):
-        response = client.post("/api/carts", json={"customer_id": create_cart_setup["customer"], "menu_item_id": "missing"})
-        assert response.status_code == 404
-
-    def test_create_cart_inactive_menu_item_returns_422(self, create_cart_setup):
-        response = client.post("/api/carts", json={"customer_id": create_cart_setup["customer"], "menu_item_id": "m2"})
-        assert response.status_code == 422
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert "not available" in response.json()["detail"]
+
+    def test_rejects_menu_item_from_inactive_restaurant(self, setup_test):
+        customer = create_test_customer()
+        add_user_to_repository(customer)
+
+        response = client.post(
+            self.endpoint,
+            headers=auth_header(customer),
+            json=cart_item_add_payload(setup_test.item_in_inactive_restaurant.id)
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    def test_raises_error_when_menu_item_not_found(self, setup_test):
+        customer = create_test_customer()
+        add_user_to_repository(customer)
+
+        response = client.post(
+            self.endpoint,
+            headers=auth_header(customer),
+            json=cart_item_add_payload("nonexistent-menu-item-id")
+        )
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_rejects_duplicate_cart_creation(self, setup_test):
+        customer = create_test_customer()
+        add_user_to_repository(customer)
+
+        cart = create_test_cart(
+            customer_id=customer.id, restaurant_id=setup_test.active_restaurant.id,
+            items=[create_test_cart_item(menu_item_id=setup_test.available_item_1.id, quantity=1, price="5.0")],
+            subtotal="5.0"
+        )
+        add_cart_to_repository(cart)
+        
+        response = client.post(
+            self.endpoint,
+            headers=auth_header(customer),
+            json=cart_item_add_payload(setup_test.available_item_2.id)
+        )
+
+        assert response.status_code == status.HTTP_409_CONFLICT
+
+    @pytest.mark.parametrize(
+        "invalid_quantity",
+        [0, -1, 1.5, "two", None]
+    )
+    def test_rejects_invalid_quantity(self, setup_test, invalid_quantity):
+        customer = create_test_customer()
+        add_user_to_repository(customer)
+
+        response = client.post(
+            self.endpoint,
+            headers=auth_header(customer),
+            json=cart_item_add_payload(setup_test.available_item_1.id, quantity=invalid_quantity)
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+class TestGetCartEndpoint:
+
+    def parametrize_endpoint(self, customer_id):
+        return f"/api/carts/{customer_id}"
+
+    def test_permits_correct_customer_and_retrieves_cart(self, setup_test):
+        customer = create_test_customer()
+        add_user_to_repository(customer)
+
+        cart = create_test_cart(
+            customer_id=customer.id, restaurant_id=setup_test.active_restaurant.id,
+            items=[create_test_cart_item(menu_item_id=setup_test.available_item_1.id, quantity=2, price=setup_test.available_item_1.price)],
+            subtotal="10.0"
+        )
+        add_cart_to_repository(cart)
+
+        response = client.get(
+            self.parametrize_endpoint(customer.id),
+            headers=auth_header(customer)
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["restaurant_name"] == setup_test.active_restaurant.name
+        assert response.json()["sub_total"] == "10.00"
+
+    def test_permits_admin_role_to_retrieve_any_cart(self, setup_test):
+        admin_user = create_test_admin()
+        add_user_to_repository(admin_user)
+
+        customer = create_test_customer()
+        add_user_to_repository(customer)
+
+        cart = create_test_cart(
+            customer_id=customer.id, restaurant_id=setup_test.active_restaurant.id,
+            items=[create_test_cart_item(menu_item_id=setup_test.available_item_1.id, quantity=1, price=setup_test.available_item_1.price)],
+            subtotal="5.0"
+        )
+        add_cart_to_repository(cart)
+
+        response = client.get(
+            self.parametrize_endpoint(customer.id),
+            headers=auth_header(admin_user)
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["restaurant_name"] == setup_test.active_restaurant.name
+
+    def test_forbids_other_customers_from_retrieving_cart(self, setup_test):
+        customer1 = create_test_customer(email="customer1@example.com")
+        customer2 = create_test_customer(email="customer2@example.com")
+        add_user_to_repository(customer1)
+        add_user_to_repository(customer2)
+
+        cart = create_test_cart(
+            customer_id=customer1.id, restaurant_id=setup_test.active_restaurant.id,
+            items=[create_test_cart_item(menu_item_id=setup_test.available_item_1.id, quantity=1, price=setup_test.available_item_1.price)],
+            subtotal="5.0"
+        )
+        add_cart_to_repository(cart)
+
+        response = client.get(
+            self.parametrize_endpoint(customer1.id),
+            headers=auth_header(customer2)
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_rejects_incorrect_role(self, setup_test):
+        owner = create_test_restaurant_owner()
+        add_user_to_repository(owner)
+
+        response = client.get(
+            self.parametrize_endpoint("some-customer-id"),
+            headers=auth_header(owner)
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_returns_404_if_cart_not_found(self, setup_test):
+        customer = create_test_customer()
+        add_user_to_repository(customer)
+
+        response = client.get(
+            self.parametrize_endpoint(customer.id),
+            headers=auth_header(customer)
+        )
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+class TestAddItemToCartEndpoint:
+
+    endpoint = "/api/carts/me"
+
+    def test_permits_customer_role_and_adds_item_to_cart(self, setup_test):
+        customer = create_test_customer()
+        add_user_to_repository(customer)
+
+        cart = create_test_cart(
+            customer_id=customer.id, restaurant_id=setup_test.active_restaurant.id,
+            items=[create_test_cart_item(menu_item_id=setup_test.available_item_1.id, quantity=1, price=setup_test.available_item_1.price)],
+            subtotal="5.0"
+        )
+        add_cart_to_repository(cart)
+
+        response = client.post(
+            self.endpoint,
+            headers=auth_header(customer),
+            json=cart_item_add_payload(setup_test.available_item_2.id)
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["id"] == customer.id
+        assert response.json()["subtotal"] == "15.00"  # 5.0 + 10.0
+
+    def test_updates_quantity_if_item_already_in_cart(self, setup_test):
+        customer = create_test_customer()
+        add_user_to_repository(customer)
+
+        cart = create_test_cart(
+            customer_id=customer.id, restaurant_id=setup_test.active_restaurant.id,
+            items=[create_test_cart_item(menu_item_id=setup_test.available_item_1.id, quantity=1, price=setup_test.available_item_1.price)],
+            subtotal="5.0"
+        )
+        add_cart_to_repository(cart)
+
+        response = client.post(
+            self.endpoint,
+            headers=auth_header(customer),
+            json=cart_item_add_payload(setup_test.available_item_1.id, quantity=2)
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["id"] == customer.id
+        assert response.json()["subtotal"] == "15.00"  # 5.0 * 3 (1 existing + 2 added)
+
+    @pytest.mark.parametrize(
+        "role",
+        ["restaurant_owner", "admin"]
+    )
+    def test_forbids_non_customer_roles(self, setup_test, role):
+        user = create_user_with_role(role)
+        add_user_to_repository(user)
+
+        response = client.post(
+            self.endpoint,
+            headers=auth_header(user),
+            json=cart_item_add_payload(menu_item_id=setup_test.available_item_1.id)
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_rejects_unavailable_menu_item(self, setup_test):
+        customer = create_test_customer()
+        add_user_to_repository(customer)
+
+        cart = create_test_cart(
+            customer_id=customer.id, restaurant_id=setup_test.active_restaurant.id,
+            items=[create_test_cart_item(menu_item_id=setup_test.available_item_1.id, quantity=1, price=setup_test.available_item_1.price)],
+            subtotal="5.0"
+        )
+        add_cart_to_repository(cart)
+
+        response = client.post(
+            self.endpoint,
+            headers=auth_header(customer),
+            json=cart_item_add_payload(setup_test.unavailable_item.id)
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert "not available" in response.json()["detail"]
+
+    def test_rejects_menu_item_from_different_restaurant(self, setup_test):
+        customer = create_test_customer()
+        add_user_to_repository(customer)
+
+        initial_cart = create_test_cart(
+            customer_id=customer.id, restaurant_id=setup_test.active_restaurant.id,
+            items=[create_test_cart_item(menu_item_id=setup_test.available_item_1.id, quantity=1, price=setup_test.available_item_1.price)],
+            subtotal="5.0"
+        )
+        add_cart_to_repository(initial_cart)
+
+        response = client.post(
+            self.endpoint,
+            headers=auth_header(customer),
+            json=cart_item_add_payload(setup_test.item_in_inactive_restaurant.id)
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    def test_raises_error_when_menu_item_not_found(self, setup_test):
+        customer = create_test_customer()
+        add_user_to_repository(customer)
+
+        response = client.post(
+            self.endpoint,
+            headers=auth_header(customer),
+            json=cart_item_add_payload("nonexistent-menu-item-id")
+        )
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    @pytest.mark.parametrize(
+        "invalid_quantity",
+        [0, -1, 1.5, "two", None]
+    )
+    def test_rejects_invalid_quantity(self, setup_test, invalid_quantity):
+        customer = create_test_customer()
+        add_user_to_repository(customer)
+
+        response = client.post(
+            self.endpoint,
+            headers=auth_header(customer),
+            json=cart_item_add_payload(setup_test.available_item_1.id, quantity=invalid_quantity)
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+

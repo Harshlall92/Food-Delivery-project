@@ -8,6 +8,7 @@ from app.repositories.restaurant_repository import RestaurantRepository
 from app.repositories.user_repository import UserRepository
 from app.schemas.order import Order, OrderCreate, OrderResponse, OrderStatus, OrderStatusUpdate
 from app.services import order_service as oService
+from app.services.authentication import CurrentCustomer, CurrentUser, validate_role
 from app.services.exceptions import (
     CartNotFoundError,
     CartRestaurantMismatchError,
@@ -38,16 +39,19 @@ router = APIRouter(
     description="Creates an order from the customer's cart using current menu prices, then deletes the cart.",
     responses={
         201: {"description": "Order created"},
+        400: {"description": "The customer is inactive"},
+        401: {"description": "The customer is not authenticated"},
+        403: {"description": "The user is not a customer"},
         404: {"description": "The customer not found or has no active cart"},
         409: {"description": "A cart item belongs to a different restaurant than the cart"},
         422: {"description": "Pydantic validation error, empty cart, or the restaurant or a menu item is missing or inactive"},
     },
 )
-async def checkout_cart(data: OrderCreate):
+async def checkout_cart(current_user: CurrentCustomer):
     try:
         return await oService.checkout_cart(
             OrderRepository(), OrderItemRepository(), CartRepository(),
-            UserRepository(), RestaurantRepository(), MenuItemRepository(), data,
+            UserRepository(), RestaurantRepository(), MenuItemRepository(), OrderCreate(customer_id=current_user.id),
         )
     except (CustomerNotFoundError, InvalidRoleError, InactiveUserError, CartNotFoundError) as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
@@ -64,13 +68,19 @@ async def checkout_cart(data: OrderCreate):
     description="Sets the status of an existing order and returns the updated order.",
     responses={
         200: {"description": "Order status updated"},
+        400: {"description": "The user is inactive"},
+        401: {"description": "The user is not authenticated"},
+        403: {"description": "The user does not have permission to update the order"},
         404: {"description": "The order does not exist"},
         422: {"description": "The status is invalid or the request is malformed"},
     },
 )
-async def update_order_status(order_id: str, data: OrderStatusUpdate):
+async def update_order_status(current_user: CurrentUser, order_id: str, data: OrderStatusUpdate):
+    validate_role(current_user, "restaurant_owner", "admin")
     try:
-        return await oService.update_order_status(OrderRepository(), order_id, data)
+        return await oService.update_order_status(OrderRepository(), order_id, data, current_user)
+    except InvalidRoleError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     except OrderNotFoundError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
     except InvalidOrderStatusError as e:
@@ -83,14 +93,20 @@ async def update_order_status(order_id: str, data: OrderStatusUpdate):
     description="Returns all orders, filtered by any combination of customer, restaurant, and status.",
     responses={
         200: {"description": "Matching orders (an empty list if none match)"},
+        400: {"description": "The user is inactive"},
+        401: {"description": "The user is not authenticated"},
+        403: {"description": "The user does not have permission to view the orders"},
         422: {"description": "A query parameter or status value is invalid"},
     },
 )
-async def query_orders(customer_id: str | None = None, restaurant_id: str | None = None, status: OrderStatus | None = None):
-    return await oService.query_orders(
-        OrderRepository(), OrderItemRepository(), UserRepository(), RestaurantRepository(), MenuItemRepository(),
-        customer_id, restaurant_id, status,
-    )
+async def query_orders(current_user: CurrentUser, customer_id: str | None = None, restaurant_id: str | None = None, order_status: OrderStatus | None = None):
+    try:
+        return await oService.query_orders(
+            OrderRepository(), OrderItemRepository(), UserRepository(), RestaurantRepository(), MenuItemRepository(), current_user,
+            customer_id, restaurant_id, order_status,
+        )
+    except InvalidRoleError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
 
 @router.get(
     "/{order_id}",
@@ -99,14 +115,19 @@ async def query_orders(customer_id: str | None = None, restaurant_id: str | None
     description="Returns an order with its customer name, restaurant name, and items.",
     responses={
         200: {"description": "The order"},
+        400: {"description": "The user is inactive"},
+        401: {"description": "The user is not authenticated"},
+        403: {"description": "The user does not have permission to view the order"},
         404: {"description": "The order does not exist"},
     },
 )
-async def get_order(order_id: str):
+async def get_order(current_user: CurrentUser, order_id: str):
     try:
         return await oService.get_order(
             OrderRepository(), OrderItemRepository(), UserRepository(), RestaurantRepository(), MenuItemRepository(),
-            order_id,
+            current_user, order_id,
         )
     except ItemNotFoundError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except InvalidRoleError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))

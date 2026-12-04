@@ -20,12 +20,12 @@ from app.services.exceptions import (
     InvalidOrderStatusError,
     OrderNotFoundError
 )
-from tests.util.builders import create_test_cart, create_test_cart_item, create_test_order, create_test_order_item
+from tests.util.builders import create_test_customer, create_test_restaurant_owner, create_test_admin, create_test_cart, create_test_cart_item, create_test_order, create_test_order_item
 from tests.util.fixtures import (
     cart_repository, menu_item_repository, order_item_repository,
     order_repository, restaurant_repository, user_repository,
 )
-from tests.util.helpers import create_test_customer, create_test_restaurant_owner
+from tests.util.helpers import add_user_to_repository
 
 
 @pytest.fixture
@@ -41,7 +41,7 @@ async def seed_checkout_data(repositories):
     _, _, _, user_repository, restaurant_repository, menu_item_repository = repositories
 
     customer = create_test_customer(email="customer@example.com")
-    inactive_customer = create_test_customer(email="inactive@example.com").model_copy(update={"active": False})
+    inactive_customer = create_test_customer(email="inactive@example.com", active=False)
     owner = create_test_restaurant_owner(email="owner@example.com")
     for user in (customer, inactive_customer, owner):
         await user_repository.add_record(user)
@@ -65,7 +65,7 @@ async def add_cart(repositories, customer_id, restaurant_id="r1", items=None):
 
 
 async def checkout(repositories, customer_id):
-    return await order_service.checkout_cart(*repositories, OrderCreate(customer_id=customer_id))
+    return await order_service.checkout_cart(*repositories, data=OrderCreate(customer_id=customer_id))
 
 
 class TestCheckoutSuccess:
@@ -204,12 +204,14 @@ ALLOWED_STATUSES = ["pending", "confirmed", "preparing", "ready", "picked up", "
 
 class TestUpdateOrderStatus:
 
+    current_user = create_test_admin()
+
     @pytest.mark.anyio
     async def test_update_status_returns_updated_order(self, order_repository):
         order = create_test_order()
         await order_repository.add_record(order)
 
-        result = await order_service.update_order_status(order_repository, order.id, OrderStatusUpdate(status="confirmed"))
+        result = await order_service.update_order_status(order_repository, order.id, OrderStatusUpdate(status="confirmed"), current_user=self.current_user)
 
         assert result.status == "confirmed"
         assert result.id == order.id
@@ -221,7 +223,7 @@ class TestUpdateOrderStatus:
         order = create_test_order()
         await order_repository.add_record(order)
 
-        await order_service.update_order_status(order_repository, order.id, OrderStatusUpdate(status="ready"))
+        await order_service.update_order_status(order_repository, order.id, OrderStatusUpdate(status="ready"), self.current_user)
 
         assert (await order_repository.get_by_id(order.id)).status == "ready"
 
@@ -231,7 +233,7 @@ class TestUpdateOrderStatus:
         order = create_test_order()
         await order_repository.add_record(order)
 
-        result = await order_service.update_order_status(order_repository, order.id, OrderStatusUpdate(status=new_status))
+        result = await order_service.update_order_status(order_repository, order.id, OrderStatusUpdate(status=new_status), self.current_user)
 
         assert result.status == new_status
 
@@ -244,14 +246,23 @@ class TestUpdateOrderStatus:
         # model_construct skips Pydantic validation, so the service's own check is what's tested
         with pytest.raises(InvalidOrderStatusError):
             await order_service.update_order_status(
-                order_repository, order.id, OrderStatusUpdate.model_construct(status=bad_status)
+                order_repository, order.id, OrderStatusUpdate.model_construct(status=bad_status), self.current_user
             )
         assert (await order_repository.get_by_id(order.id)).status == "pending"
 
     @pytest.mark.anyio
     async def test_missing_order_raises(self, order_repository):
         with pytest.raises(OrderNotFoundError, match="Order with id missing not found."):
-            await order_service.update_order_status(order_repository, "missing", OrderStatusUpdate(status="ready"))
+            await order_service.update_order_status(order_repository, "missing", OrderStatusUpdate(status="ready"), self.current_user)
+
+    @pytest.mark.anyio
+    async def test_restaurant_owner_cannot_update_other_restaurant_order(self, order_repository):
+        owner = create_test_restaurant_owner(restaurant_id="r1")
+        other_order = create_test_order(restaurant_id="r2")
+        await order_repository.add_record(other_order)
+
+        with pytest.raises(InvalidRoleError, match=f"Restaurant owner with id {owner.id} does not own the restaurant for this order."):
+            await order_service.update_order_status(order_repository, other_order.id, OrderStatusUpdate(status="ready"), owner)
 
 async def seed_orders(repositories):
     """Three orders on top of the checkout data: two for the customer (r1 pending, r2 ready)
@@ -273,17 +284,17 @@ async def seed_orders(repositories):
     return customer, other_customer, orders
 
 
-async def get_order(repositories, order_id):
+async def get_order(repositories, current_user, order_id):
     order_repository, order_item_repository, _, user_repository, restaurant_repository, menu_item_repository = repositories
     return await order_service.get_order(
-        order_repository, order_item_repository, user_repository, restaurant_repository, menu_item_repository, order_id
+        order_repository, order_item_repository, user_repository, restaurant_repository, menu_item_repository, current_user, order_id
     )
 
 
-async def query_orders(repositories, **filters):
+async def query_orders(repositories, current_user, **filters):
     order_repository, order_item_repository, _, user_repository, restaurant_repository, menu_item_repository = repositories
     return await order_service.query_orders(
-        order_repository, order_item_repository, user_repository, restaurant_repository, menu_item_repository, **filters
+        order_repository, order_item_repository, user_repository, restaurant_repository, menu_item_repository, current_user, **filters
     )
 
 
@@ -292,8 +303,9 @@ class TestGetOrder:
     @pytest.mark.anyio
     async def test_get_order_returns_response_with_items(self, repositories):
         _, _, orders = await seed_orders(repositories)
+        admin = create_test_admin()
 
-        response = await get_order(repositories, orders[0].id)
+        response = await get_order(repositories, admin, orders[0].id)
 
         assert response.order_id == orders[0].id
         assert response.customer_name == "Test User"
@@ -306,56 +318,192 @@ class TestGetOrder:
 
     @pytest.mark.anyio
     async def test_get_order_missing_raises(self, repositories):
+        admin = create_test_admin()
         with pytest.raises(OrderNotFoundError, match="Order with id missing not found."):
-            await get_order(repositories, "missing")
+            await get_order(repositories, admin,"missing")
+
+    @pytest.mark.anyio
+    async def test_customer_can_get_own_order(self, repositories):
+        customer, _, orders = await seed_orders(repositories)
+
+        response = await get_order(repositories, customer, orders[0].id)
+
+        assert response.order_id == orders[0].id
+
+    @pytest.mark.anyio
+    async def test_customer_cannot_get_other_customer_order(self, repositories):
+        customer, other_customer, orders = await seed_orders(repositories)
+
+        with pytest.raises(InvalidRoleError, match="Customer with id .* does not own this order."):
+            await get_order(repositories, customer, orders[2].id)
+
+    @pytest.mark.anyio
+    async def test_restaurant_owner_can_get_own_restaurant_order(self, repositories):
+        _, _, orders = await seed_orders(repositories)
+        owner = create_test_restaurant_owner(restaurant_id="r1")
+
+        response = await get_order(repositories, owner, orders[0].id)
+
+        assert response.order_id == orders[0].id
+
+    @pytest.mark.anyio
+    async def test_restaurant_owner_cannot_get_other_restaurant_order(self, repositories):
+        _, _, orders = await seed_orders(repositories)
+        owner = create_test_restaurant_owner(restaurant_id="r1")
+
+        with pytest.raises(InvalidRoleError, match="Restaurant owner with id .* does not own the restaurant for this order."):
+            await get_order(repositories, owner, orders[1].id)
 
 
 class TestQueryOrders:
 
     @pytest.mark.anyio
+    async def test_no_matching_orders_returns_empty_list(self, repositories):
+        await seed_orders(repositories)
+        admin = create_test_admin()
+
+        assert await query_orders(repositories, current_user=admin, customer_id="nobody") == []
+
+    @pytest.mark.anyio
     async def test_no_filters_returns_all_orders_with_items(self, repositories):
         _, _, orders = await seed_orders(repositories)
+        admin = create_test_admin()
 
-        responses = await query_orders(repositories)
+        responses = await query_orders(repositories, current_user=admin)
 
         assert [r.order_id for r in responses] == [o.id for o in orders]
         assert all(len(r.items) == 1 for r in responses)
+        
+    class TestRequestByAdmin:
 
-    @pytest.mark.anyio
-    async def test_filter_by_customer(self, repositories):
-        customer, _, orders = await seed_orders(repositories)
+        @pytest.mark.anyio
+        async def test_admin_can_filter_by_customer(self, repositories):
+            customer, other_customer, orders = await seed_orders(repositories)
+            admin = create_test_admin()
 
-        responses = await query_orders(repositories, customer_id=customer.id)
+            responses = await query_orders(repositories, current_user=admin, customer_id=customer.id)
 
-        assert [r.order_id for r in responses] == [orders[0].id, orders[1].id]
+            assert [r.order_id for r in responses] == [orders[0].id, orders[1].id]
+            assert all(len(r.items) == 1 for r in responses)
 
-    @pytest.mark.anyio
-    async def test_filter_by_restaurant(self, repositories):
-        _, _, orders = await seed_orders(repositories)
+        @pytest.mark.anyio
+        async def test_admin_can_filter_by_restaurant(self, repositories):
+            _, _, orders = await seed_orders(repositories)
+            admin = create_test_admin()
 
-        responses = await query_orders(repositories, restaurant_id="r1")
+            responses = await query_orders(repositories, current_user=admin, restaurant_id="r1")
 
-        assert [r.order_id for r in responses] == [orders[0].id, orders[2].id]
+            assert [r.order_id for r in responses] == [orders[0].id, orders[2].id]
+            assert all(len(r.items) == 1 for r in responses)
 
-    @pytest.mark.anyio
-    async def test_filter_by_status(self, repositories):
-        _, _, orders = await seed_orders(repositories)
+        @pytest.mark.anyio
+        async def test_admin_can_filter_by_status(self, repositories):
+            _, _, orders = await seed_orders(repositories)
+            admin = create_test_admin()
 
-        responses = await query_orders(repositories, status="ready")
+            responses = await query_orders(repositories, current_user=admin, status="ready")
 
-        assert [r.order_id for r in responses] == [orders[1].id, orders[2].id]
+            assert [r.order_id for r in responses] == [orders[1].id, orders[2].id]
+            assert all(len(r.items) == 1 for r in responses)
 
-    @pytest.mark.anyio
-    async def test_combined_filters(self, repositories):
-        customer, _, orders = await seed_orders(repositories)
+        @pytest.mark.anyio
+        async def test_admin_can_combine_filters(self, repositories):
+            customer, _, orders = await seed_orders(repositories)
+            admin = create_test_admin()
 
-        responses = await query_orders(repositories, customer_id=customer.id, status="ready")
+            responses = await query_orders(repositories, current_user=admin, customer_id=customer.id, restaurant_id="r1", status="pending")
 
-        assert [r.order_id for r in responses] == [orders[1].id]
-        assert responses[0].restaurant_name == "Closed"
+            assert [r.order_id for r in responses] == [orders[0].id]
+            assert all(len(r.items) == 1 for r in responses)
 
-    @pytest.mark.anyio
-    async def test_no_matching_orders_returns_empty_list(self, repositories):
-        await seed_orders(repositories)
+    class TestRequestByCustomer:
 
-        assert await query_orders(repositories, customer_id="nobody") == []
+        @pytest.mark.anyio
+        async def test_no_filters_returns_all_orders_for_customer(self, repositories):
+            customer, _, orders = await seed_orders(repositories)
+
+            responses = await query_orders(repositories, current_user=customer)
+
+            assert [r.order_id for r in responses] == [o.id for o in orders if o.customer_id == customer.id]
+            assert all(len(r.items) == 1 for r in responses)
+
+        @pytest.mark.anyio
+        async def test_customer_cannot_see_other_customers_orders(self, repositories):
+            customer, other_customer, orders = await seed_orders(repositories)
+
+            with pytest.raises(InvalidRoleError, match="Customers can only query their own orders."):
+                responses = await query_orders(repositories, current_user=customer, customer_id=other_customer.id)
+
+        @pytest.mark.anyio
+        async def test_customer_can_filter_by_status(self, repositories):
+            customer, _, orders = await seed_orders(repositories)
+
+            responses = await query_orders(repositories, current_user=customer, status="ready")
+
+            assert [r.order_id for r in responses] == [orders[1].id]
+            assert all(len(r.items) == 1 for r in responses)
+
+        @pytest.mark.anyio
+        async def test_customer_can_filter_by_restaurant(self, repositories):
+            customer, _, orders = await seed_orders(repositories)
+
+            responses = await query_orders(repositories, current_user=customer, restaurant_id="r1")
+
+            assert [r.order_id for r in responses] == [orders[0].id]
+            assert all(len(r.items) == 1 for r in responses)
+
+        @pytest.mark.anyio
+        async def test_customer_can_combine_filters(self, repositories):
+            customer, _, orders = await seed_orders(repositories)
+
+            responses = await query_orders(repositories, current_user=customer, restaurant_id="r1", status="pending")
+
+            assert [r.order_id for r in responses] == [orders[0].id]
+            assert all(len(r.items) == 1 for r in responses)
+
+    class TestRequestByRestaurantOwner:
+
+        @pytest.mark.anyio
+        async def test_no_filters_returns_all_orders_with_items_for_restaurant_owner(self, repositories):
+            _, _, orders = await seed_orders(repositories)
+            owner = create_test_restaurant_owner(restaurant_id="r1")
+
+            responses = await query_orders(repositories, current_user=owner)
+
+            assert [r.order_id for r in responses] == [o.id for o in orders if o.restaurant_id == owner.restaurant_id]
+            assert all(len(r.items) == 1 for r in responses)
+
+        @pytest.mark.anyio
+        async def test_restaurant_owner_cannot_see_other_restaurants_orders(self, repositories):
+            _, _, orders = await seed_orders(repositories)
+            owner = create_test_restaurant_owner(restaurant_id="r1")
+
+            with pytest.raises(InvalidRoleError, match="Restaurant owners can only query their own restaurant's orders."):
+                responses = await query_orders(repositories, current_user=owner, restaurant_id="r2")
+
+        @pytest.mark.anyio
+        async def test_restaurant_owner_can_filter_by_customer(self, repositories):
+            customer, _, orders = await seed_orders(repositories)
+            owner = create_test_restaurant_owner(restaurant_id="r1")
+
+            responses = await query_orders(repositories, current_user=owner, customer_id=customer.id)
+
+            assert [r.order_id for r in responses] == [orders[0].id]
+
+        @pytest.mark.anyio
+        async def test_restaurant_owner_can_filter_by_status(self, repositories):
+            _, _, orders = await seed_orders(repositories)
+            owner = create_test_restaurant_owner(restaurant_id="r1")
+
+            responses = await query_orders(repositories, current_user=owner, status="ready")
+
+            assert [r.order_id for r in responses] == [orders[2].id]
+
+        @pytest.mark.anyio
+        async def test_restaurant_owner_can_combine_filters(self, repositories):
+            customer, _, orders = await seed_orders(repositories)
+            owner = create_test_restaurant_owner(restaurant_id="r1")
+
+            responses = await query_orders(repositories, current_user=owner, customer_id=customer.id, status="pending")
+
+            assert [r.order_id for r in responses] == [orders[0].id]

@@ -8,6 +8,8 @@ from app.repositories.restaurant_repository import RestaurantRepository
 from app.repositories.user_repository import UserRepository
 from app.schemas.order import Order, OrderCreate, OrderItem, OrderItemResponse, OrderResponse, OrderStatus, OrderStatusUpdate
 from typing import get_args
+from app.schemas.user import Admin, AnyUser, RestaurantOwner
+from app.services.authentication import CurrentUser
 from app.services.exceptions import (
     CartNotFoundError,
     CartRestaurantMismatchError,
@@ -17,6 +19,7 @@ from app.services.exceptions import (
     InactiveRestaurantError,
     InactiveUserError,
     InvalidRoleError,
+    ItemNotFoundError,
     MenuItemNotFoundError,
     RestaurantNotFoundError,
     InvalidOrderStatusError,
@@ -99,16 +102,23 @@ async def update_order_status(
         order_repository: OrderRepository,
         order_id: str,
         data: OrderStatusUpdate,
+        current_user: CurrentUser,
         ) -> Order:
 
     order = await order_repository.get_by_id(order_id)
     if order is None:
         raise OrderNotFoundError(f"Order with id {order_id} not found.")
 
+    if current_user.role == "restaurant_owner" and order.restaurant_id != current_user.restaurant_id:
+        raise InvalidRoleError(f"Restaurant owner with id {current_user.id} does not own the restaurant for this order.")
+
     if data.status not in get_args(OrderStatus):
         raise InvalidOrderStatusError(f"Status {data.status} is not a valid order status.")
 
-    return await order_repository.update_record(order_id, order.model_copy(update={"status": data.status}))
+    updated = await order_repository.update_record(order_id, order.model_copy(update={"status": data.status}))
+    if updated is None:
+        raise OrderNotFoundError(f"Order with id {order_id} not found for update.")
+    return updated
 
 async def _build_order_response(
         order: Order,
@@ -152,12 +162,19 @@ async def get_order(
         user_repository: UserRepository,
         restaurant_repository: RestaurantRepository,
         menu_item_repository: MenuItemRepository,
+        current_user: CurrentUser,
         order_id: str,
         ) -> OrderResponse:
 
     order = await order_repository.get_by_id(order_id)
     if order is None:
         raise OrderNotFoundError(f"Order with id {order_id} not found.")
+
+    if current_user.role == "customer" and order.customer_id != current_user.id:
+        raise InvalidRoleError(f"Customer with id {current_user.id} does not own this order.")
+
+    if current_user.role == "restaurant_owner" and order.restaurant_id != current_user.restaurant_id:
+        raise InvalidRoleError(f"Restaurant owner with id {current_user.id} does not own the restaurant for this order.")
 
     return await _build_order_response(
         order, order_item_repository, user_repository, restaurant_repository, menu_item_repository
@@ -170,11 +187,27 @@ async def query_orders(
         user_repository: UserRepository,
         restaurant_repository: RestaurantRepository,
         menu_item_repository: MenuItemRepository,
+        current_user: CurrentUser,
         customer_id: str | None = None,
         restaurant_id: str | None = None,
         status: OrderStatus | None = None,
         ) -> list[OrderResponse]:
 
+    if current_user.role == "customer":
+        if customer_id is not None and customer_id != current_user.id:
+            raise InvalidRoleError("Customers can only query their own orders.")
+        elif customer_id is None:
+            customer_id = current_user.id
+
+    elif current_user.role == "restaurant_owner":
+        if current_user.restaurant_id is None:
+            raise InvalidRoleError("Restaurant owners without a restaurant cannot query orders.")
+        if restaurant_id is not None and restaurant_id != current_user.restaurant_id:
+            raise InvalidRoleError("Restaurant owners can only query their own restaurant's orders.")
+        elif restaurant_id is None:
+            restaurant_id = current_user.restaurant_id
+
+    
     orders = await order_repository.get_orders(customer_id, restaurant_id, status)
 
     return [
