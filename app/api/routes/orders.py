@@ -23,6 +23,7 @@ from app.services.exceptions import (
     ItemNotFoundError,
     MenuItemNotFoundError,
     OrderNotFoundError,
+    OrderNotCancellableError,
     RestaurantNotFoundError,
 )
 
@@ -88,6 +89,33 @@ async def update_order_status(current_user: CurrentUser, order_id: str, data: Or
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e))
     except InvalidOrderTransitionError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+
+@router.post(
+        "/{order_id}/cancel",
+        response_model=Order,
+        summary="Cancel an order",
+        description=(
+            "Cancels an order that is pending or confirmed. Customers can cancel their own orders, "
+            "restaurant owners their restaurant's orders, and admins any order."
+        ),
+        responses={
+            200: {"description": "Order cancelled"},
+            400: {"description": "The user is inactive"},
+            401: {"description": "The user is not authenticated"},
+            403: {"description": "The user does not have permission to cancel the order"},
+            404: {"description": "The order does not exist"},
+            409: {"description": "The order is not pending or confirmed, so it cannot be cancelled; the order is unchanged"},
+        }
+)
+async def cancel_order(current_user: CurrentUser, order_id: str):
+    try:
+        return await oService.cancel_order(OrderRepository(), order_id, current_user)
+    except InvalidRoleError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
+    except OrderNotFoundError as e:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except OrderNotCancellableError as e:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
 
 @router.get(
     "",
