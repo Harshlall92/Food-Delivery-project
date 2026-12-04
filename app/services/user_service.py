@@ -101,3 +101,16 @@ async def create_driver(repository: UserRepository, data: UserCreate) -> Driver:
     driver = Driver(**data.model_dump())
     await repository.add_record(driver)
     return driver
+
+async def update_driver(repository: UserRepository, driver_id: str, data=UserUpdate) -> Driver:
+    driver = await repository.get_by_id(driver_id)
+    if driver is None:
+        raise ItemNotFoundError(f"User with id {driver_id} not found.")
+    changes = data.model_dump(exclude_unset=True, exclude_none=True)
+    updated = Driver(**{**driver.model_dump(), **changes})
+
+    if await repository.contains_email(updated.email) and updated.email != driver.email:
+        raise DuplicateItemError(f"User with email {updated.email} already exists.")
+
+    await repository.update_record(driver_id, updated)
+    return updated

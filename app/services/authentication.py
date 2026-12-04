@@ -14,7 +14,7 @@ from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 
 from app.repositories.exceptions import RecordNotFoundError
 from app.repositories.user_repository import UserRepository
-from app.schemas.user import Admin, AnyUser, Customer, RestaurantOwner, User
+from app.schemas.user import Admin, AnyUser, Customer, RestaurantOwner, User, Driver
 from app.services.exceptions import InvalidCredentialsError
 
 load_dotenv()
@@ -138,6 +138,17 @@ async def get_current_active_restaurant_owner(current_user: CurrentUser) -> Rest
     return current_user
 
 CurrentRestaurantOwner = Annotated[RestaurantOwner, Depends(get_current_active_restaurant_owner)]
+
+async def get_current_active_driver(current_user: CurrentUser) -> Driver:
+    """
+    Returns the current active driver. Raises an HTTPException if the user is not a restaurant owner.
+    """
+    if current_user.role != "driver":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="User does not have permission to access the resource (is not a driver)"
+        )
+
 
 async def get_current_active_admin(current_user: CurrentUser) -> Admin:
     """

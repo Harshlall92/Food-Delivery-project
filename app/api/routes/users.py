@@ -193,3 +193,32 @@ async def create_driver(user: UserCreate):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e))
     except DuplicateItemError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+
+@driver_router.patch("/{driver_id}",
+    description="Update an existing driver account",
+    responses={
+        200: {"description": "Driver updated successfully"},
+        400: {"description": "User is not active"},
+        401: {"description": "User is not authenticated"},
+        403: {"description": "User does not have permission to update this restaurant owner account"},
+        404: {"description": "Driver not found, or associated restaurant does not exist"},
+        409: {"description": "Driver with this email already exists"},
+        422: {"description": "Invalid input data"},
+    },
+    response_model=Driver)
+async def update_driver(current_user: CurrentUser, driver_id: str, user: UserUpdate):
+    validate_role(current_user, "driver", "admin")
+    if current_user.role == "driver" and current_user.id != driver_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to update this driver account",
+        )
+    try:
+        update_driver = await uService.update_driver(UserRepository(), driver_id, user)
+        return update_driver
+    except (InvalidCredentialsError, ValueError) as e:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e))
+    except ItemNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except DuplicateItemError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
