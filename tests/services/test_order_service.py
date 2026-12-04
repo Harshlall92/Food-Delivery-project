@@ -18,6 +18,8 @@ from app.services.exceptions import (
     MenuItemNotFoundError,
     RestaurantNotFoundError,
     InvalidOrderStatusError,
+    InvalidOrderTransitionError,
+    OrderNotCancellableError,
     OrderNotFoundError
 )
 from tests.util.builders import create_test_customer, create_test_restaurant_owner, create_test_admin, create_test_cart, create_test_cart_item, create_test_order, create_test_order_item
@@ -199,6 +201,7 @@ class TestCheckoutMenuItemErrors:
         with pytest.raises(CartRestaurantMismatchError):
             await checkout(repositories, customer.id)
 
+
 class TestCheckoutSaveFailures:
 
     @pytest.mark.anyio
@@ -232,7 +235,52 @@ class TestCheckoutSaveFailures:
 
         assert await cart_repository.get_cart_by_customer_id(customer.id) is not None
 
-ALLOWED_STATUSES = ["pending", "confirmed", "preparing", "ready", "picked up", "delivered", "cancelled"]
+VALID_PATCH_TRANSITIONS = [
+    ("pending", "confirmed"),
+    ("pending", "cancelled"),
+    ("confirmed", "preparing"),
+    ("confirmed", "cancelled"),
+    ("preparing", "ready"),
+]
+
+DELIVERY_TRANSITIONS = [
+    ("ready", "picked up"),
+    ("picked up", "delivered"),
+]
+
+INVALID_TRANSITIONS = [
+    ("pending", "ready"),
+    ("pending", "preparing"),
+    ("pending", "pending"),
+    ("preparing", "cancelled"),
+    ("ready", "pending"),
+    ("delivered", "pending"),
+    ("delivered", "cancelled"),
+    ("cancelled", "confirmed"),
+]
+
+
+class TestValidateStatusTransition:
+
+    @pytest.mark.parametrize("current, new", VALID_PATCH_TRANSITIONS)
+    def test_allows_every_valid_transition(self, current, new):
+        order_service.validate_status_transition(current, new)
+
+    @pytest.mark.parametrize("current, new", DELIVERY_TRANSITIONS)
+    def test_allows_delivery_transitions_only_through_delivery(self, current, new):
+        order_service.validate_status_transition(current, new, via_delivery=True)
+
+        with pytest.raises(InvalidOrderTransitionError, match="through the order's delivery"):
+            order_service.validate_status_transition(current, new)
+
+    @pytest.mark.parametrize("current, new", INVALID_TRANSITIONS)
+    def test_rejects_invalid_transitions(self, current, new):
+        with pytest.raises(InvalidOrderTransitionError, match=f"Cannot change order status from '{current}' to '{new}'"):
+            order_service.validate_status_transition(current, new, via_delivery=True)
+
+    @pytest.mark.parametrize("final_status", ["delivered", "cancelled"])
+    def test_final_statuses_have_no_next_status(self, final_status):
+        assert order_service.ORDER_STATUS_TRANSITIONS[final_status] == set()
 
 
 class TestUpdateOrderStatus:
@@ -256,19 +304,31 @@ class TestUpdateOrderStatus:
         order = create_test_order()
         await order_repository.add_record(order)
 
-        await order_service.update_order_status(order_repository, order.id, OrderStatusUpdate(status="ready"), self.current_user)
+        await order_service.update_order_status(order_repository, order.id, OrderStatusUpdate(status="confirmed"), self.current_user)
 
-        assert (await order_repository.get_by_id(order.id)).status == "ready"
+        assert (await order_repository.get_by_id(order.id)).status == "confirmed"
 
     @pytest.mark.anyio
-    @pytest.mark.parametrize("new_status", ALLOWED_STATUSES)
-    async def test_every_allowed_status(self, order_repository, new_status):
-        order = create_test_order()
+    @pytest.mark.parametrize("current, new", VALID_PATCH_TRANSITIONS)
+    async def test_every_valid_transition(self, order_repository, current, new):
+        order = create_test_order(status=current)
         await order_repository.add_record(order)
 
-        result = await order_service.update_order_status(order_repository, order.id, OrderStatusUpdate(status=new_status), self.current_user)
+        result = await order_service.update_order_status(order_repository, order.id, OrderStatusUpdate(status=new), self.current_user)
 
-        assert result.status == new_status
+        assert result.status == new
+        assert (await order_repository.get_by_id(order.id)).status == new
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("current, new", INVALID_TRANSITIONS + DELIVERY_TRANSITIONS)
+    async def test_invalid_transition_is_rejected_and_order_unchanged(self, order_repository, current, new):
+        order = create_test_order(status=current)
+        await order_repository.add_record(order)
+
+        with pytest.raises(InvalidOrderTransitionError):
+            await order_service.update_order_status(order_repository, order.id, OrderStatusUpdate(status=new), self.current_user)
+
+        assert await order_repository.get_by_id(order.id) == order
 
     @pytest.mark.anyio
     @pytest.mark.parametrize("bad_status", ["shipped", "Pending", "picked_up", ""])
@@ -296,6 +356,70 @@ class TestUpdateOrderStatus:
 
         with pytest.raises(InvalidRoleError, match=f"Restaurant owner with id {owner.id} does not own the restaurant for this order."):
             await order_service.update_order_status(order_repository, other_order.id, OrderStatusUpdate(status="ready"), owner)
+
+
+class TestCancelOrder:
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("current", ["pending", "confirmed"])
+    async def test_customer_cancels_own_eligible_order(self, order_repository, current):
+        customer = create_test_customer()
+        order = create_test_order(customer_id=customer.id, status=current)
+        await order_repository.add_record(order)
+
+        result = await order_service.cancel_order(order_repository, order.id, customer)
+
+        assert result.status == "cancelled"
+        assert (await order_repository.get_by_id(order.id)).status == "cancelled"
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("current", ["preparing", "ready", "picked up", "delivered", "cancelled"])
+    async def test_ineligible_order_is_not_cancelled(self, order_repository, current):
+        customer = create_test_customer()
+        order = create_test_order(customer_id=customer.id, status=current)
+        await order_repository.add_record(order)
+
+        with pytest.raises(OrderNotCancellableError, match=f"cannot be cancelled because it is '{current}'"):
+            await order_service.cancel_order(order_repository, order.id, customer)
+
+        assert await order_repository.get_by_id(order.id) == order
+
+    @pytest.mark.anyio
+    async def test_admin_and_restaurant_owner_can_cancel(self, order_repository):
+        owner = create_test_restaurant_owner(restaurant_id="r1")
+        owner_order = create_test_order(restaurant_id="r1")
+        admin_order = create_test_order(restaurant_id="r2")
+        await order_repository.add_record(owner_order)
+        await order_repository.add_record(admin_order)
+
+        assert (await order_service.cancel_order(order_repository, owner_order.id, owner)).status == "cancelled"
+        assert (await order_service.cancel_order(order_repository, admin_order.id, create_test_admin())).status == "cancelled"
+
+    @pytest.mark.anyio
+    async def test_customer_cannot_cancel_another_customers_order(self, order_repository):
+        customer = create_test_customer()
+        order = create_test_order(customer_id="someone_else")
+        await order_repository.add_record(order)
+
+        with pytest.raises(InvalidRoleError, match=f"Customer with id {customer.id} does not own this order."):
+            await order_service.cancel_order(order_repository, order.id, customer)
+
+        assert (await order_repository.get_by_id(order.id)).status == "pending"
+
+    @pytest.mark.anyio
+    async def test_restaurant_owner_cannot_cancel_other_restaurant_order(self, order_repository):
+        owner = create_test_restaurant_owner(restaurant_id="r1")
+        order = create_test_order(restaurant_id="r2")
+        await order_repository.add_record(order)
+
+        with pytest.raises(InvalidRoleError):
+            await order_service.cancel_order(order_repository, order.id, owner)
+
+    @pytest.mark.anyio
+    async def test_missing_order_raises(self, order_repository):
+        with pytest.raises(OrderNotFoundError, match="Order with id missing not found."):
+            await order_service.cancel_order(order_repository, "missing", create_test_admin())
+
 
 async def seed_orders(repositories):
     """Three orders on top of the checkout data: two for the customer (r1 pending, r2 ready)
