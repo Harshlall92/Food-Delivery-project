@@ -49,13 +49,13 @@ to create the virutal environment.
 - **Windows (PowerShell)**:
 
 ```bash
-.\venv\Scripts\Activate.ps1
+.\.venv\Scripts\Activate.ps1
 ```
 
 - **Windows (Command Prompt)**:
 
 ```cmd
-venv\Scripts\activate.bat
+.venv\Scripts\activate.bat
 ```
 
 - **macOS / Linux**:
