@@ -398,6 +398,37 @@ Endpoints for user-related operations are available under the `/api/users/` path
     - `403 Forbidden` - The user does not have permission to view the order (is not the customer, restaurant owner, or an admin)
     - `404 Not Found` - The order does not exist
 
+#### Report API Endpoints
+
+**Root:** `/api/reports`
+
+All report endpoints are read-only and only available to admins and restaurant owners.
+
+- `GET /order-status-counts` - Returns how many orders are in each status. Every status is included, with `0` if no orders have it.
+  - **Request body:** None
+  - **Responses:**
+    - `200 OK` - Returns `{ status: count }` for all statuses (`pending`, `confirmed`, `preparing`, `ready`, `picked up`, `delivered`, `cancelled`)
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user is not an admin or restaurant owner
+
+- `GET /revenue-by-restaurant` - Returns the total revenue per restaurant, counting only `delivered` orders. Cancelled and unfinished orders are not counted.
+  - **Request body:** None
+  - **Responses:**
+    - `200 OK` - Returns `{ restaurant_id: total }` (an empty object if there are no delivered orders)
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user is not an admin or restaurant owner
+
+- `GET /top-menu-items` - Returns menu items ranked by total quantity ordered, excluding cancelled orders. Ties are sorted by menu item id.
+  - **Query parameter (optional):** `limit` (integer, at least 1, default `5`)
+  - **Request body:** None
+  - **Responses:**
+    - `200 OK` - Returns a list of `{ "menu_item_id": str, "quantity": int }` (an empty list if there are no orders)
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user is not an admin or restaurant owner
+    - `422 Unprocessable Entity` - `limit` is less than 1
 ## Representative Data
 
 **Restaurants**: [Food-Delivery-project/data/restaurants.json](https://github.com/Harshlall92/Food-Delivery-project/blob/main/data/restaurants.json)
