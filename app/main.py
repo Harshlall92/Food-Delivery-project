@@ -101,3 +101,4 @@ def orders_page():
 @app.get("/orders/{order_id}")
 def order_detail_page(order_id: str):
     return FileResponse(FRONTEND_PATH / "order-detail.html", media_type="text/html")
+
