@@ -4,13 +4,22 @@ from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.responses import FileResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from fastapi.staticfiles import StaticFiles
-from app.api.routes import restaurants, menu_items, users, carts, orders, delivery, reports
+from app.api.routes import restaurants, menu_items, users, carts, orders, reports, delivery
+from fastapi.middleware.cors import CORSMiddleware
 from app.repositories.user_repository import UserRepository
 from app.services.authentication import CurrentAdmin
 from app.services.exceptions import InvalidCredentialsError, ItemNotFoundError
 from app.services import authentication
 
 app = FastAPI()
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 FRONTEND_PATH = Path(__file__).parent.parent / "frontend"
 print(f"Serving static files from: {FRONTEND_PATH}")
