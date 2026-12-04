@@ -16,6 +16,7 @@ from app.repositories.menu_item_repository import MenuItemRepository
 from app.repositories.cart_repository import CartRepository
 from app.repositories.order_repository import OrderRepository
 from app.repositories.order_item_repository import OrderItemRepository
+from app.repositories.delivery_repository import DeliveryRepository
 
 def create_restaurant_file(tmp_path):
     restaurant_file = tmp_path / "restaurants.json"
@@ -70,6 +71,15 @@ def create_order_item_file(tmp_path):
 def create_order_item_repository(order_item_file):
     with patch("app.repositories.order_item_repository.FILE_PATH", str(order_item_file)):
         return OrderItemRepository()
+
+def create_delivery_file(tmp_path):
+    delivery_file = tmp_path / "delivery.json"
+    delivery_file.write_text("[]")
+    return delivery_file
+
+def create_delivery_repository(delivery_file):
+    with patch("app.repositories.delivery_repository.FILE_PATH", str(delivery_file)):
+        return DeliveryRepository()
 
 def credentials(username: str, password: str):
     """
@@ -138,3 +148,9 @@ def add_order_item_to_repository(order_item):
     Adds an order item to the OrderItemRepository.
     """
     _add_record_to_repository(OrderItemRepository(), order_item)
+
+def add_delivery_to_repository(delivery):
+    """
+    Adds a delivery to the DeliveryRepository.
+    """
+    _add_record_to_repository(DeliveryRepository(), delivery)

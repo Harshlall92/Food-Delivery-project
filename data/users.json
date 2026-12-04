@@ -139,5 +139,14 @@
         "role": "customer",
         "addresses": [],
         "payment_method": null
+    },
+    {
+        "id": "01a24055-fef0-7fff-9d8a-01b02a0ce956",
+        "email": "new@gmail.com",
+        "password": "$2b$12$x.COSfPfR2ohQ2WE5crv5eOL933fzF5o1f96BMgOV7cnHAH1K/65.",
+        "first_name": "H",
+        "last_name": "L",
+        "active": true,
+        "role": "driver"
     }
 ]

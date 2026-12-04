@@ -1,1 +1,10 @@
-[]
+[
+    {
+        "id": "01a242b0-bb6a-7740-9907-6704ea367388",
+        "customer_id": "01a1e9a4-021a-7f27-8546-c524b7f1ae7b",
+        "restaurant_id": "01a0fd78-2c5c-72f4-b913-672a802a7116",
+        "order_date": "2026-12-04T20:13:28.298498",
+        "status": "delivered",
+        "total": "2.00"
+    }
+]
