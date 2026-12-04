@@ -23,11 +23,44 @@ from app.services.exceptions import (
     MenuItemNotFoundError,
     RestaurantNotFoundError,
     InvalidOrderStatusError,
+    InvalidOrderTransitionError,
     OrderNotFoundError
 )
 from app.repositories.exceptions import MenuItemNotFoundError as RepoMenuItemNotFoundError
 from app.repositories.exceptions import RestaurantNotFoundError as RepoRestaurantNotFoundError
 
+ORDER_STATUS_TRANSITIONS: dict[OrderStatus, set[OrderStatus]] = {
+    "pending": {"confirmed", "cancelled"},
+    "confirmed": {"preparing", "cancelled"},
+    "preparing": {"ready"},
+    "ready": {"picked up"},
+    "picked up": {"delivered"},
+    "delivered": set(),
+    "cancelled": set(),
+}
+
+DELIVERY_ONLY_TRANSITIONS: set[tuple[OrderStatus, OrderStatus]] = {
+    ("ready", "picked up"),
+    ("picked up", "delivered"), 
+}
+
+def validate_status_transition(current: OrderStatus, new: OrderStatus, *, via_delivery: bool = False) -> None:
+    allowed = ORDER_STATUS_TRANSITIONS[current]
+    if new not in allowed:
+        allowed_text = ", ".join(sorted(allowed)) if allowed else "none, it is a final status"
+        raise InvalidOrderTransitionError(
+            f"Cannot change order status from '{current} to '{new}'. Allowed next statuses: {allowed_text}."
+        )
+    if(current, new) in DELIVERY_ONLY_TRANSITIONS and not via_delivery:
+        raise InvalidOrderTransitionError(
+            f"Changing order status from '{current}' to '{new}' is done through the order's delivery."
+        )
+
+async def _save_status(order_repository: OrderRepository, order: Order, new_status: OrderStatus) -> Order:
+    updated = await order_repository.update_record(order.id, order.model_copy(update={"status": new_status}))
+    if updated is None:
+        raise OrderNotFoundError(f"Order with id {order.id} not found for update.")
+    return updated
 
 async def checkout_cart(
         order_repository: OrderRepository,
@@ -120,10 +153,9 @@ async def update_order_status(
     if data.status not in get_args(OrderStatus):
         raise InvalidOrderStatusError(f"Status {data.status} is not a valid order status.")
 
-    updated = await order_repository.update_record(order_id, order.model_copy(update={"status": data.status}))
-    if updated is None:
-        raise OrderNotFoundError(f"Order with id {order_id} not found for update.")
-    return updated
+    validate_status_transition(order.status, data.status)
+    
+    return await _save_status(order_repository, order, data.status)
 
 async def _build_order_response(
         order: Order,

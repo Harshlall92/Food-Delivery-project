@@ -90,3 +90,6 @@ class InvalidDeliveryTransitionError(ServiceError):
 class DriverNotAssignedError(ServiceError):
     """Rasied when Driver is not assigned"""
     pass
+class InvalidOrderTransitionError(ServiceError):
+    """Raised when an order cannot move from its current status to the requested status."""
+    pass
