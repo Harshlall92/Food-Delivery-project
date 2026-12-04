@@ -67,13 +67,18 @@ async def checkout_cart(current_user: CurrentCustomer):
     "/{order_id}/status",
     response_model=Order,
     summary="Update an order's status",
-    description="Sets the status of an existing order and returns the updated order.",
+    description=(
+        "Moves an order to its next status. Allowed transitions: pending → confirmed or cancelled; "
+        "confirmed → preparing or cancelled; preparing → ready. ready → picked up and picked up → delivered "
+        "happen through the order's delivery. delivered and cancelled are final."
+    ),
     responses={
         200: {"description": "Order status updated"},
         400: {"description": "The user is inactive"},
         401: {"description": "The user is not authenticated"},
         403: {"description": "The user does not have permission to update the order"},
         404: {"description": "The order does not exist"},
+        409: {"description": "The order cannot move from its current status to the requested status; the order is unchanged"},
         422: {"description": "The status is invalid or the request is malformed"},
     },
 )
