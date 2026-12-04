@@ -324,26 +324,57 @@ class TestUpdateOrderStatusEndpoint:
     def update_payload(self, new_status: str):
         return {"status": new_status}
 
-    @pytest.mark.parametrize(
-        "user", 
-        ["owner1", "admin"]
+    def add_order(self, env, order_status: str):
+        order = create_test_order(
+        customer_id=env.users["customer1"].id,
+        restaurant_id=env.restaurants["active_restaurant"].id,
+        status=order_status,
     )
+        add_order_to_repository(order)
+        return order
+
+    def get_status(self, env, order_id: str) -> str:
+        response = client.get(f"/api/orders/{order_id}", headers=auth_header(env.users["admin"]))
+        return response.json()["status"]
+
+    @pytest.mark.parametrize("user", ["owner1", "admin"])
     @pytest.mark.parametrize(
-        "new_status",
-        ["pending", "confirmed", "preparing", "ready", "picked up", "delivered", "cancelled"]
+        "current, new",
+        [("pending", "confirmed"), ("pending", "cancelled"), ("confirmed", "preparing"),
+         ("confirmed", "cancelled"), ("preparing", "ready")]
     )
-    def test_permits_admin_and_restaurant_owner_and_updates_successfully(self, test_environment, user, new_status):
-        env = test_environment(orders=True)
-        existing_order = env.orders["customer1_order1"]
+    def test_permits_admin_and_restaurant_owner_and_applies_valid_transition(self, test_environment, user, current, new):
+        env = test_environment()
+        order = self.add_order(env, current)
 
         response = client.patch(
-            self.parameterize_endpoint(existing_order.id),
+            self.parameterize_endpoint(order.id),
             headers=auth_header(env.users[user]),
-            json=self.update_payload(new_status)
+            json=self.update_payload(new)
         )
 
         assert response.status_code == status.HTTP_200_OK
-        assert response.json()["status"] == new_status
+        assert response.json()["status"] == new
+        assert self.get_status(env, order.id) == new
+
+    @pytest.mark.parametrize(
+        "current, new",
+        [("pending", "ready"), ("delivered", "pending"), ("cancelled", "confirmed"),
+         ("preparing", "cancelled"), ("ready", "picked up"), ("picked up", "delivered")]
+    )
+    def test_rejects_invalid_transition_with_409_and_leaves_order_unchanged(self, test_environment, current, new):
+        env = test_environment()
+        order = self.add_order(env, current)
+
+        response = client.patch(
+            self.parameterize_endpoint(order.id),
+            headers=auth_header(env.users["admin"]),
+            json=self.update_payload(new)
+        )
+
+        assert response.status_code == status.HTTP_409_CONFLICT
+        assert f"from '{current}' to '{new}'" in response.json()["detail"]
+        assert self.get_status(env, order.id) == current
 
     def test_rejects_customer_role(self, test_environment):
         env = test_environment(orders=True)
@@ -392,6 +423,102 @@ class TestUpdateOrderStatusEndpoint:
         )
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+class TestCancelOrderEndpoint:
+
+    def parameterize_endpoint(self, order_id: str):
+        return f"/api/orders/{order_id}/cancel"
+
+    def add_order(self, env, order_status: str, customer: str = "customer1"):
+        order = create_test_order(
+            customer_id=env.users[customer].id,
+            restaurant_id=env.restaurants["active_restaurant"].id,
+            status=order_status,
+        )
+        add_order_to_repository(order)
+        return order
+
+    @pytest.mark.parametrize("current", ["pending", "confirmed"])
+    def test_customer_cancels_own_eligible_order(self, test_environment, current):
+        env = test_environment()
+        order = self.add_order(env, current)
+
+        response = client.post(self.parameterize_endpoint(order.id), headers=auth_header(env.users["customer1"]))
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["status"] == "cancelled"
+
+    @pytest.mark.parametrize("current", ["preparing", "ready", "picked up", "delivered", "cancelled"])
+    def test_rejects_ineligible_order_with_409(self, test_environment, current):
+        env = test_environment()
+        order = self.add_order(env, current)
+
+        response = client.post(self.parameterize_endpoint(order.id), headers=auth_header(env.users["customer1"]))
+
+        assert response.status_code == status.HTTP_409_CONFLICT
+        assert f"because it is '{current}'" in response.json()["detail"]
+
+        check = client.get(f"/api/orders/{order.id}", headers=auth_header(env.users["admin"]))
+        assert check.json()["status"] == current
+
+    @pytest.mark.parametrize("user", ["owner1", "admin"])
+    def test_permits_restaurant_owner_and_admin(self, test_environment, user):
+        env = test_environment()
+        order = self.add_order(env, "pending")
+
+        response = client.post(self.parameterize_endpoint(order.id), headers=auth_header(env.users[user]))
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["status"] == "cancelled"
+
+    def test_rejects_customer_cancelling_another_customers_order(self, test_environment):
+        env = test_environment()
+        order = self.add_order(env, "pending", customer="customer2")
+
+        response = client.post(self.parameterize_endpoint(order.id), headers=auth_header(env.users["customer1"]))
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_rejects_owner_of_different_restaurant(self, test_environment):
+        env = test_environment()
+        order = self.add_order(env, "pending")
+
+        response = client.post(self.parameterize_endpoint(order.id), headers=auth_header(env.users["owner2"]))
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_raises_error_on_order_not_found(self, test_environment):
+        env = test_environment()
+
+        response = client.post(self.parameterize_endpoint("missing"), headers=auth_header(env.users["admin"]))
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_requires_authentication(self, test_environment):
+        env = test_environment()
+        order = self.add_order(env, "pending")
+
+        response = client.post(self.parameterize_endpoint(order.id))
+
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+    def test_cancelled_and_delivered_orders_remain_retrievable(self, test_environment):
+        env = test_environment(orders=True)
+        cancelled = env.orders["customer1_order1"]
+        delivered = env.orders["customer2_order2"]
+        client.post(self.parameterize_endpoint(cancelled.id), headers=auth_header(env.users["customer1"]))
+        admin = auth_header(env.users["admin"])
+
+        assert client.get(f"/api/orders/{cancelled.id}", headers=admin).json()["status"] == "cancelled"
+        assert client.get(f"/api/orders/{delivered.id}", headers=admin).json()["status"] == "delivered"
+
+        all_ids = [o["order_id"] for o in client.get("/api/orders", headers=admin).json()]
+        assert cancelled.id in all_ids and delivered.id in all_ids
+
+        cancelled_ids = [o["order_id"] for o in client.get("/api/orders", params={"order_status": "cancelled"}, headers=admin).json()]
+        assert cancelled_ids == [cancelled.id]
+
 
 class TestGetOrderEndpoint:
 
