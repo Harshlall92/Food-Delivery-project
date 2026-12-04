@@ -24,7 +24,8 @@ from app.services.exceptions import (
     RestaurantNotFoundError,
     InvalidOrderStatusError,
     InvalidOrderTransitionError,
-    OrderNotFoundError
+    OrderNotFoundError,
+    OrderNotCancellableError
 )
 from app.repositories.exceptions import MenuItemNotFoundError as RepoMenuItemNotFoundError
 from app.repositories.exceptions import RestaurantNotFoundError as RepoRestaurantNotFoundError
@@ -55,6 +56,13 @@ def validate_status_transition(current: OrderStatus, new: OrderStatus, *, via_de
         raise InvalidOrderTransitionError(
             f"Changing order status from '{current}' to '{new}' is done through the order's delivery."
         )
+
+def _ensure_can_access_order(order: Order, current_user: CurrentUser) -> None:
+    if current_user.role == "customer" and order.customer_id != current_user.id:
+        raise InvalidRoleError(f"Customer with id {current_user.id} does not own this order.")
+
+    if current_user.role == "restaurant_owner" and order.restaurant_id != current_user.restaurant_id:
+        raise InvalidRoleError(f"Restaurant owner with id {current_user.id} does not own the restaurant for this order.")
 
 async def _save_status(order_repository: OrderRepository, order: Order, new_status: OrderStatus) -> Order:
     updated = await order_repository.update_record(order.id, order.model_copy(update={"status": new_status}))
@@ -156,6 +164,28 @@ async def update_order_status(
     validate_status_transition(order.status, data.status)
     
     return await _save_status(order_repository, order, data.status)
+
+async def cancel_order(
+        order_repository: OrderRepository,
+        order_id: str,
+        current_user: CurrentUser,
+        ) -> Order:
+    
+    order = await order_repository.get_by_id(order_id)
+    if order is None:
+        raise OrderNotFoundError(f"Order with id {order_id} not found.")
+
+    _ensure_can_access_order(order, current_user)
+
+    try:
+        validate_status_transition(order.status, "cancelled")
+    except InvalidOrderTransitionError: 
+        raise OrderNotCancellableError(
+            f"Order with id {order_id} cannot be cancelled because it is '{order.status}'. "
+            "Only pending or confirmed orders can be cancelled."
+        )
+
+    return await _save_status(order_repository, order, "cancelled")
 
 async def _build_order_response(
         order: Order,
