@@ -6,7 +6,7 @@ from app.schemas.common import CanadianProvinceCode
 from app.schemas.menu_item import MenuItem
 from app.schemas.order import Order, OrderItem, OrderStatus
 from app.schemas.restaurant import Restaurant
-from app.schemas.user import Admin, Customer, CustomerAddress, RestaurantOwner, AnyUser
+from app.schemas.user import Admin, Customer, CustomerAddress, RestaurantOwner, AnyUser, Driver
 
 def create_test_cart_item(
         menu_item_id: str = "test_menu_item_001",
@@ -106,7 +106,21 @@ def create_test_restaurant_owner(
         active=active,
         restaurant_id=restaurant_id
     )
-
+def create_test_driver(
+        *,
+        email: str = "test@example.com",
+        password: str = PASSWORD,
+        first_name: str = "Test",
+        last_name: str = "User",
+        active: bool = True,
+        ) -> Driver:
+    return Driver(
+        email=email,
+        password=password,
+        first_name = first_name,
+        last_name = last_name,
+        active = active
+    )
 def create_test_admin(
         *,
         email: str = "admin@example.com",
@@ -125,11 +139,13 @@ def create_test_admin(
         permissions=permissions or []
     )
 
-def create_user_with_role(role: Literal["customer", "restaurant_owner", "admin"], **kwargs) -> AnyUser:
+def create_user_with_role(role: Literal["customer", "restaurant_owner","driver", "admin"], **kwargs) -> AnyUser:
     if role == "customer":
         return create_test_customer(**kwargs)
     elif role == "restaurant_owner":
         return create_test_restaurant_owner(**kwargs)
+    elif role == "driver":
+        return create_test_driver(**kwargs)
     elif role == "admin":
         return create_test_admin(**kwargs)
     else:

@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.schemas.common import CanadianProvinceCode
 from tests.services.test_authentication import PASSWORD
-from tests.util.builders import create_test_admin, create_test_customer, create_test_customer_address, create_user_with_role, create_test_restaurant_owner
+from tests.util.builders import create_test_admin, create_test_customer, create_test_customer_address, create_user_with_role, create_test_restaurant_owner, create_test_driver
 from tests.util.fixtures import *
 from tests.util.helpers import add_user_to_repository, auth_header
 
@@ -822,3 +822,44 @@ class TestRestaurantOwnerRoutes:
             )
 
             assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+class TestDriverRoutes:
+    endpoint = "/api/users/d"
+
+    def test_create_driver_account(self):
+        payload = create_user_payload()
+        response = client.post(self.endpoint, json=payload)
+
+        assert response.status_code == status.HTTP_201_CREATED
+        assert response.json()["email"] == payload["email"]
+
+    def test_create_driver_duplicate_email(self):
+        driver = create_test_driver(email="test@example.com")
+        add_user_to_repository(driver)
+
+        payload = create_user_payload(email="test@example.com")
+        response = client.post(self.endpoint, json=payload)
+
+        assert response.status_code == status.HTTP_409_CONFLICT
+        assert response.json()["detail"] == f"User with email {payload['email']} already exists."
+
+    @pytest.mark.parametrize(
+        "missing_field",
+        ["email", "password", "confirm_password", "first_name", "last_name"]
+    )
+    def test_rejects_missing_payload_fields(self, missing_field):
+        payload = create_user_payload()
+        del payload[missing_field]
+
+        response = client.post(self.endpoint, json=payload)
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    def test_rejects_mismatched_passwords(self):
+        payload = create_user_payload(confirm_password="differentpw")
+    
+        response = client.post(self.endpoint, json=payload)
+    
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert "Passwords do not match" in response.json()["detail"][0]["msg"] 
+                

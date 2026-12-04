@@ -1,7 +1,7 @@
 from app.repositories.restaurant_repository import RestaurantRepository
 from app.services.exceptions import InvalidCredentialsError, ItemNotFoundError, DuplicateItemError
 from app.repositories.user_repository import UserRepository
-from app.schemas.user import Customer, CustomerAddress, RestaurantOwner, RestaurantOwnerUpdate, UserCreate, UserUpdate
+from app.schemas.user import Customer, CustomerAddress, RestaurantOwner, RestaurantOwnerUpdate, Driver, UserCreate, UserUpdate
 
 async def create_customer(repository: UserRepository, data: UserCreate) -> Customer:
     if await repository.contains_email(data.email):
@@ -94,3 +94,10 @@ async def update_restaurant_owner(user_repository: UserRepository, restaurant_re
     await user_repository.update_record(owner_id, updated)
 
     return updated
+
+async def create_driver(repository: UserRepository, data: UserCreate) -> Driver:
+    if await repository.contains_email(data.email):
+        raise DuplicateItemError(f"User with email {data.email} already exists.")
+    driver = Driver(**data.model_dump())
+    await repository.add_record(driver)
+    return driver

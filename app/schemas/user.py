@@ -54,11 +54,14 @@ class RestaurantOwner(User):
     role: Literal["restaurant_owner"] = "restaurant_owner"
     restaurant_id: str | None = Field(default=None) # Account is created before restaurant is created, so this field is optional
 
+class Driver(User):
+    role: Literal["driver"] = "driver"
+
 class Admin(User):
     role: Literal["admin"] = "admin"
     permissions: list[str] = Field(default_factory=list) # Unused for now
 
-AnyUser = Annotated[Union[Customer, RestaurantOwner, Admin], Field(discriminator="role")]
+AnyUser = Annotated[Union[Customer, RestaurantOwner, Driver, Admin], Field(discriminator="role")]
 
 class UserUpdate(BaseModel):
     email: str | None = Field(default=None)
