@@ -72,6 +72,11 @@ function ViewAccountPage() {
         admin: 'Administrator',
     };
 
+    function handleLogout() {
+        localStorage.removeItem('access_token');
+        navigate('/login', { replace: true });
+    }
+
     return (
         <section>
             <h1>My Account</h1>
@@ -91,6 +96,8 @@ function ViewAccountPage() {
                 <dt>Status</dt>
                 <dd>{account.active ? 'Active' : 'Inactive'}</dd>
             </dl>
+
+            <button type="button" onClick={handleLogout}>Log out</button>
 
             {account.role === 'customer' && (
                 <section>
