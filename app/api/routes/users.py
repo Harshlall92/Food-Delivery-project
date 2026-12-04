@@ -31,6 +31,19 @@ router.include_router(driver_router)
 async def get_current_user(current_user: CurrentUser):
     return current_user
 
+@router.get("/me",
+    response_model=AnyUser,
+    response_model_exclude={"password"},
+    description="Get the current authenticated user's information",
+    responses={
+        200: {"description": "Successfully retrieved user information"},
+        400: {"description": "User is not active"},
+        401: {"description": "User is not authenticated"},
+    }
+)
+async def get_current_user(current_user: CurrentUser):
+    return current_user
+
 @customer_router.post("",
         status_code=status.HTTP_201_CREATED,
         responses={
