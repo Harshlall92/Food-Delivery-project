@@ -155,8 +155,7 @@ async def update_order_status(
     if order is None:
         raise OrderNotFoundError(f"Order with id {order_id} not found.")
 
-    if current_user.role == "restaurant_owner" and order.restaurant_id != current_user.restaurant_id:
-        raise InvalidRoleError(f"Restaurant owner with id {current_user.id} does not own the restaurant for this order.")
+    _ensure_can_access_order(order, current_user)
 
     if data.status not in get_args(OrderStatus):
         raise InvalidOrderStatusError(f"Status {data.status} is not a valid order status.")
@@ -237,11 +236,7 @@ async def get_order(
     if order is None:
         raise OrderNotFoundError(f"Order with id {order_id} not found.")
 
-    if current_user.role == "customer" and order.customer_id != current_user.id:
-        raise InvalidRoleError(f"Customer with id {current_user.id} does not own this order.")
-
-    if current_user.role == "restaurant_owner" and order.restaurant_id != current_user.restaurant_id:
-        raise InvalidRoleError(f"Restaurant owner with id {current_user.id} does not own the restaurant for this order.")
+    _ensure_can_access_order(order, current_user)
 
     return await _build_order_response(
         order, order_item_repository, user_repository, restaurant_repository, menu_item_repository
