@@ -1,19 +1,16 @@
-import { StrictMode, useState } from 'react'
-import './App.css'
 import { Outlet } from 'react-router'
+import './App.css'
 import Header from './components/Header.jsx'
 
 function App() {
   return (
     <>
       <Header />
-      <main>
-        <h2>Welcome!</h2>
+      <main className="page-content">
         <Outlet />
       </main>
     </>
   )
-
 }
 
 export default App
