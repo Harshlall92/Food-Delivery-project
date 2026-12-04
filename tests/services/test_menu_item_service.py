@@ -101,6 +101,21 @@ async def test_validate_menu_item():
     assert result.name == "Item 1"
     assert result.price == 10.0
     assert result.description == "Desc 1"
+    assert result.available is True
+
+def test_validate_menu_item_preserves_unavailable_status():
+    menu_item = MenuItem(
+        id="item-1",
+        restaurant_id="restaurant-1",
+        name="Item 1",
+        price=10.0,
+        description="Desc 1",
+        available=False,
+    )
+
+    result = validate_menu_item(menu_item)
+
+    assert result.available is False
 
 def test_validate_menu_item_with_invalid_types():
     menu_item_dict = {
