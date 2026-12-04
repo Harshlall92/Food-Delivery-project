@@ -1,16 +1,41 @@
-# React + Vite
+# Food Delivery React frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+This Vite application provides customer, restaurant-owner, and limited admin screens for the Food Delivery API.
 
-Currently, two official plugins are available:
+## Run locally
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+1. Start the FastAPI backend from the repository root:
 
-## React Compiler
+   ```powershell
+   uvicorn app.main:app --reload
+   ```
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+2. In `expF\react`, install the Node dependencies and start Vite:
 
-## Expanding the ESLint configuration
+   ```powershell
+   npm install
+   npm run dev
+   ```
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+Vite proxies `/api` requests to `http://127.0.0.1:8000`. Login and account creation are public. Application pages require a valid authenticated session and, where applicable, the matching user role. Backend authorization remains authoritative.
+
+## Main workflows
+
+- Customers can browse/search/filter restaurants, inspect menus, add items, place orders, view order history/details, and manage their profile and saved addresses.
+- Restaurant owners can create or edit their restaurant, manage menu items, and view/update order statuses.
+- Admins can view restaurants and orders and edit restaurant details using operations supported by the current API.
+
+## Current API limitations
+
+- The cart API supports creating a cart with its first item, adding more items, retrieving it, checking out, and deleting the entire cart. It does not expose an operation to change or remove an individual cart item; the UI reflects that limitation.
+- Admin screens are limited to existing endpoints; there is no complete user-management interface/API.
+- The SRS describes older restaurant search/filter paths and methods in places. The frontend follows the current FastAPI routes under `/api`.
+
+## Checks
+
+Run the frontend lint and production build from `expF\react`:
+
+```powershell
+npm run lint
+npm run build
+```

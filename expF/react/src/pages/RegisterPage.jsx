@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { Link } from 'react-router'
+import { apiRequest, jsonRequest } from '../api/client.js'
 
 function RegisterPage() {
     const [formData, setFormData] = useState({
@@ -20,6 +22,8 @@ function RegisterPage() {
 
     async function handleSubmit(event) {
         event.preventDefault(); // Prevent browser from refreshing the page on form submission
+        setError('')
+        setMessage('')
 
         if (formData.password !== formData.confirm_password) {
             setError('Passwords do not match');
@@ -29,10 +33,9 @@ function RegisterPage() {
         const endpoint = '/api/users/' + (formData.accountType === 'Customer' ? 'c' : 'r');
 
         try {
-            const response = await fetch(endpoint, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
+            await apiRequest(endpoint, {
+                auth: false,
+                ...jsonRequest('POST', {
                     email: formData.email,
                     first_name: formData.first_name,
                     last_name: formData.last_name,
@@ -40,10 +43,6 @@ function RegisterPage() {
                     confirm_password: formData.confirm_password,
                 }),
             });
-
-            if (!response.ok) {
-                throw new Error('Account could not be created. Please check your input and try again.');
-            }
 
             setMessage('Account created successfully! You can now log in.');
 
@@ -160,10 +159,10 @@ function RegisterPage() {
 
             <p>
                 Already have an account?{" "}
-                <a href="/login">Log in</a>
+                <Link to="/login">Log in</Link>
             </p>
-            {error && <p style={{ color: 'red' }}>{error}</p>}
-            {message && <p style={{ color: 'green' }}>{message}</p>}
+            {error && <p className="error-message" role="alert">{error}</p>}
+            {message && <p className="success-message" role="status">{message}</p>}
         </div>
     );
 }
