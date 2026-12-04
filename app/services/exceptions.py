@@ -86,3 +86,7 @@ class DriverNotFoundError(ServiceError):
 class InvalidDeliveryTransitionError(ServiceError):
     """Rasied when skiping or backward transtion state in delivery workflow"""
     pass
+
+class DriverNotAssignedError(ServiceError):
+    """Rasied when Driver is not assigned"""
+    pass
