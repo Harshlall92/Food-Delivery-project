@@ -4,7 +4,7 @@ from app.repositories.restaurant_repository import RestaurantRepository
 from app.services.authentication import CurrentUser, validate_role
 from app.services.exceptions import DuplicateItemError, InvalidCredentialsError, ItemNotFoundError
 from app.repositories.user_repository import UserRepository
-from app.schemas.user import AnyUser, Customer, CustomerAddress, RestaurantOwner, RestaurantOwnerUpdate, UserCreate, UserUpdate
+from app.schemas.user import AnyUser, Customer, CustomerAddress, RestaurantOwner, RestaurantOwnerUpdate, UserCreate, UserUpdate, Driver
 import app.services.user_service as uService
 
 router = APIRouter(prefix="/api/users", tags=["users"])
