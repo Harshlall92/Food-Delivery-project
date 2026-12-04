@@ -22,6 +22,7 @@ class MenuItemOutput(BaseModel):
     name: str
     price: float
     description: str
+    available: bool
 
 class MenuItemUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1)
