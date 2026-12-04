@@ -105,6 +105,7 @@ async def checkout_cart(
         raise InactiveRestaurantError(f"Restaurant with id {cart.restaurant_id} is not active.")
 
     prices = []
+    names = []
     for cart_item in cart.items:
         menu_item = await menu_item_repository.get_by_id(cart_item.menu_item_id)
         if menu_item is None:
@@ -119,16 +120,29 @@ async def checkout_cart(
             )
 
         prices.append(Decimal(str(menu_item.price)).quantize(Decimal("0.01")))
+        names.append(menu_item.name)
+
+    delivery_address = None
+    if customer.addresses:
+        delivery_address = customer.addresses[0]
 
     order = Order(
         customer_id=data.customer_id,
         restaurant_id=cart.restaurant_id,
         status="pending",
         total=sum((price * item.quantity for item, price in zip(cart.items, prices)), Decimal("0.00")),
+        restaurant_name=restaurant.name,
+        delivery_address=delivery_address,
     )
     order_items = [
-        OrderItem(order_id=order.id, menu_item_id=item.menu_item_id, quantity=item.quantity, price_per_item=price)
-        for item, price in zip(cart.items, prices)
+        OrderItem(
+            order_id=order.id,
+            menu_item_id=item.menu_item_id,
+            quantity=item.quantity,
+            price_per_item=price,
+            menu_item_name=name,
+        )
+        for item, price, name in zip(cart.items, prices, names)
     ]
 
     await order_repository.add_record(order)
@@ -197,23 +211,32 @@ async def _build_order_response(
         restaurant_repository: RestaurantRepository,
         menu_item_repository: MenuItemRepository,
         ) -> OrderResponse:
+    
 
     customer = await user_repository.get_by_id(order.customer_id)
+    
     if customer is None:
         raise CustomerNotFoundError(f"Customer with id {order.customer_id} not found.")
 
     try:
-        restaurant_name = await restaurant_repository.get_restaurant_name_by_id(order.restaurant_id)
-        items = [
-            OrderItemResponse(
-                menu_item_name=await menu_item_repository.get_menu_item_name_by_id(item.menu_item_id),
+        restaurant_name = order.restaurant_name
+        if restaurant_name is None:
+            restaurant_name = await restaurant_repository.get_restaurant_name_by_id(order.restaurant_id)
+        items = []
+        for item in await order_item_repository.get_items_by_order_id(order.id):
+            menu_item_name = item.menu_item_name
+            if menu_item_name is None:
+                menu_item_name = await menu_item_repository.get_menu_item_name_by_id(item.menu_item_id)
+
+            items.append(OrderItemResponse(
+                menu_item_name=menu_item_name,
                 quantity=item.quantity,
                 price_per_item=item.price_per_item,
-            )
-            for item in await order_item_repository.get_items_by_order_id(order.id)
-        ]
+            ))
     except (RepoRestaurantNotFoundError, RepoMenuItemNotFoundError) as e:
         raise ItemNotFoundError(e.message) from e
+        
+
 
     return OrderResponse(
         order_id=order.id,
@@ -223,6 +246,7 @@ async def _build_order_response(
         status=order.status,
         total=order.total,
         items=items,
+        delivery_address=order.delivery_address,
     )
 
 
