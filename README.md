@@ -589,7 +589,7 @@ To test out different account, here are some login and different id
 - order_id: 01a242b0-bb6a-7740-9907-6704ea367388'
 
 ### Docker:
-- To run docker, need to have it running before 
+- To run docker, need to have it running before (You will need the .env file provided in M3 doc)
 - Then do `docker compose up --build` 
 - The doc should still be on `http://127.0.0.1:8000/docs#/` and frontend should be in `http://localhost:3000/`
 - Use the testing account for testing different different roles 
