@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 from types import get_original_bases
 from typing import Annotated, Any, Generic, TypeVar, Union, get_args, get_origin
@@ -131,8 +132,10 @@ class BaseRepository(Generic[T]):
         return []
 
     async def _write_file(self, data: list[dict]):
-        async with await anyio.open_file(self.file_path, "w", encoding="utf-8") as file:
+        temp_path = self.file_path.with_name(self.file_path.name + ".tmp")
+        async with await anyio.open_file(temp_path, "w", encoding="utf-8") as file:
             await file.write(json.dumps(data, indent=4))
+        os.replace(temp_path, self.file_path)
 
     """
     Error Handling
@@ -143,5 +146,7 @@ class BaseRepository(Generic[T]):
             await file.write("[]")
 
     async def _handle_invalid_json(self):
+        # Keep a copy of the unreadable file so its data can be recovered by hand, then start fresh.
+        os.replace(self.file_path, self.file_path.with_name(self.file_path.name + ".corrupt"))
         async with await anyio.open_file(self.file_path, "w", encoding="utf-8") as file:
             await file.write("[]")

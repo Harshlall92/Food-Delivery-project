@@ -74,6 +74,42 @@ async def test_repository_can_write_to_file(tmp_path):
     """
     Database Operations Tests
     """
+@pytest.mark.anyio
+async def test_write_leaves_no_temp_file(tmp_path):
+    file_path = tmp_path / "test_write.json"
+    file_path.write_text("[]", encoding="utf-8")
+    repository = BaseRepository(file_path=str(file_path), model=TestModel)
+
+    await repository._write_file([{"id": "1", "name": "Test"}])
+
+    assert list(tmp_path.iterdir()) == [file_path]
+
+@pytest.mark.anyio
+async def test_failed_write_keeps_previous_contents(tmp_path, monkeypatch):
+    file_path = tmp_path / "test_write.json"
+    old_data = [{"id": "1", "name": "Old"}]
+    file_path.write_text(json.dumps(old_data), encoding="utf-8")
+    repository = BaseRepository(file_path=str(file_path), model=TestModel)
+
+    def crash(*args):
+        raise OSError("disk full")
+    monkeypatch.setattr("app.repositories.base_repository.os.replace", crash)
+
+    with pytest.raises(OSError):
+        await repository._write_file([{"id": "2", "name": "New"}])
+
+    assert json.loads(file_path.read_text(encoding="utf-8")) == old_data
+
+@pytest.mark.anyio
+async def test_invalid_json_is_backed_up_before_reset(tmp_path):
+    file_path = tmp_path / "invalid.json"
+    file_path.write_text("not valid json", encoding="utf-8")
+    repository = BaseRepository(file_path=str(file_path), model=TestModel)
+
+    await repository._read_file()
+
+    assert (tmp_path / "invalid.json.corrupt").read_text(encoding="utf-8") == "not valid json"
+
 
 @pytest.mark.anyio
 async def test_repository_can_get_all_items(tmp_path):
