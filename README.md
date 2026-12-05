@@ -593,7 +593,10 @@ To test out different account, here are some login and different id
 - Then do `docker compose up --build` 
 - The doc should still be on `http://127.0.0.1:8000/docs#/` and frontend should be in `http://localhost:3000/`
 - Use the testing account for testing different different roles 
-
+For the tar files, do it in these steps
+docker network create fd-net
+docker run -d --name backend --network fd-net --env-file .env -p 8000:8000 backend:m3
+docker run -d --name frontend --network fd-net -p 3000:80 frontend:m3
 ## Repository Structure
 
 ```
