@@ -568,6 +568,7 @@ Tests can be run with the following command in your terminal:
 ```bash
 pytest -v
 ```
+### Account for testing 
 To test out different account, here are some login and different id 
 - customer account: 
   - Email:test@example.com 
@@ -585,7 +586,13 @@ To test out different account, here are some login and different id
   - Email: admin@pilates.com
   - Password: password
 - delivery_id: 01a242b3-49f9-7654-beb8-3babc3a97bf5
-- order_id: 01a242b0-bb6a-7740-9907-6704ea367388
+- order_id: 01a242b0-bb6a-7740-9907-6704ea367388'
+
+### Docker:
+- To run docker, need to have it running before 
+- Then do `docker compose up --build` 
+- The doc should still be on `http://127.0.0.1:8000/docs#/` and frontend should be in `http://localhost:3000/`
+- Use the testing account for testing different different roles 
 
 ## Repository Structure
 
