@@ -75,13 +75,27 @@ pip install -r requirements.txt
 
 ## Running the Application
 
-To start the application, run the following command in your terminal:
+The app has two parts that run at the same time, each in its own terminal.
+
+**1. Backend (FastAPI)**: from the project root, with the virtual environment activated:
 
 ```bash
 uvicorn app.main:app --reload
 ```
 
-The application can then be opened in your web browser at [http://127.0.0.1:8000](http://127.0.0.1:8000)
+The API runs at http://127.0.0.1:8000 and its documentation at http://127.0.0.1:8000/docs.
+
+The backend reads `SECRET_KEY`, `ALGORITHM` and `ACCESS_TOKEN_EXPIRE_MINUTES` from a `.env` file in the project root. Ask a teammate for the values; `.env` is in `.gitignore` and must not be committed.
+
+**2. Frontend (React)**: requires Node.js (LTS). In a second terminal:
+
+```bash
+cd expF/react
+npm install
+npm run dev
+```
+
+`npm install` is only needed the first time and after dependencies change. Open the address Vite prints (usually http://localhost:5173). Requests to `/api` are forwarded to the backend on port 8000, so keep the backend running.
 
 ### API Endpoint Paths
 
@@ -400,13 +414,14 @@ Endpoints for user-related operations are available under the `/api/users/` path
 **Root:** `/api/orders`
 
 - `POST /` - Checks out a customer's cart: creates an order using the current menu item prices, saves it with its items, and deletes the cart.
+  - **Query parameter (optional):** `address_label` (string) - which saved address to deliver to. Without it, the customer's first saved address is used. The customer must have at least one saved address.
   - **Request body** (`OrderCreate`): `{ "customer_id": str }`
   - **Responses:**
     - `201 Created` - Returns the created `Order` (`id`, `customer_id`, `restaurant_id`, `order_date`, `status` = `pending`, `total`, `restaurant_name`, `delivery_address`). The restaurant name, menu item names, prices and the customer's first saved address are saved as a snapshot at checkout, so later changes do not affect the order.
     - `400 Bad Request` - The user is inactive
     - `401 Unauthorized` - The user is not authenticated
     - `403 Forbidden` - The user does not have permission to create an order (is not a customer)
-    - `404 Not Found` - The customer does not exist, is not an active customer, or has no active cart
+    - `404 Not Found` - The customer does not exist, is not an active customer, has no active cart, has no saved address, or has no address with the given label
     - `409 Conflict` - A cart item belongs to a different restaurant than the cart
     - `422 Unprocessable Entity` - Invalid request body, the cart is empty, or the restaurant or a menu item is missing or inactive
 
@@ -505,7 +520,7 @@ Endpoints for user-related operations are available under the `/api/users/` path
 
 **Root:** `/api/reports`
 
-All report endpoints are read-only and only available to admins and restaurant owners.
+All report endpoints are read-only and only available to admins and restaurant owners. Admins see every restaurant; restaurant owners only see their own restaurant's orders (and nothing if they have no restaurant yet).
 
 - `GET /order-status-counts` - Returns how many orders are in each status. Every status is included, with `0` if no orders have it.
   - **Request body:** None
@@ -561,7 +576,7 @@ To test out different account, here are some login and different id
 - restaurant owner account: kinfolk
   - Email: owner@kinfolk.com
   - Password: password
-  - restaurant_id: 01a1e9a5-f414-7737-92c7-2ad43ff87b1c
+  - restaurant_id: 01a0fd78-2c5c-72f4-b913-672a802a7116
 - driver account:
   - Email: new@gmail.com
   - Password: newPw
