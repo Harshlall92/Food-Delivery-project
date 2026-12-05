@@ -17,6 +17,7 @@ from app.services.exceptions import (
     InvalidRoleError,
     MenuItemNotFoundError,
     RestaurantNotFoundError,
+    CustomerAddressNotFoundError,
     InvalidOrderStatusError,
     InvalidOrderTransitionError,
     OrderNotCancellableError,
@@ -334,13 +335,17 @@ class TestOrderSnapshot:
         assert response.delivery_address.address_line_1 == "1 Old St"
 
     @pytest.mark.anyio
-    async def test_customer_without_address_gets_no_address(self, repositories):
-        customer, _, _ = await seed_checkout_data(repositories)
+    async def test_customer_without_address_cannot_checkout(self, repositories):
+        cart_repository, user_repository = repositories[2], repositories[3]
+        await seed_checkout_data(repositories)
+        customer = create_test_customer(email="no-address@example.com")
+        await user_repository.add_record(customer)
         await add_cart(repositories, customer.id)
 
-        order = await checkout(repositories, customer.id)
+        with pytest.raises(CustomerAddressNotFoundError):
+            await checkout(repositories, customer.id)
 
-        assert order.delivery_address is None
+        assert await cart_repository.get_cart_by_customer_id(customer.id) is not None
 
 class TestValidateStatusTransition:
 

@@ -255,7 +255,7 @@ async def _build_order_response(
 
     return OrderResponse(
         order_id=order.id,
-        customer_name=f"{customer.first_name} {customer.last_name}",
+        customer_name=customer_name,
         restaurant_name=restaurant_name,
         order_date=order.order_date,
         status=order.status,
