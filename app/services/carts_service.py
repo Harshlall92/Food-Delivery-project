@@ -6,7 +6,7 @@ from app.repositories.exceptions import RestaurantNotFoundError as RepoRestauran
 from app.repositories.menu_item_repository import MenuItemRepository
 from app.repositories.restaurant_repository import RestaurantRepository
 from app.repositories.user_repository import UserRepository
-from app.schemas.cart import Cart, CartCreate, CartItem, CartItemAdd, CartItemResponse, CartResponse
+from app.schemas.cart import Cart, CartCreate, CartItem, CartItemAdd, CartItemResponse, CartItemUpdate, CartResponse
 from app.services.exceptions import (
     CartNotFoundError,
     CartItemNotFoundError,
