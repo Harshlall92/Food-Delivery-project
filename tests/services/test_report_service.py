@@ -113,3 +113,38 @@ class TestTopMenuItems:
         top = await report_service.get_top_menu_items(order_repository, order_item_repository)
 
         assert top == []
+
+class TestReportsForOneRestaurant:
+
+    async def seed(self, order_repository, order_item_repository):
+        """A delivered order at r1 (m1 x 2) and a delivered order at r2 (m2 x 7)."""
+        for restaurant_id, menu_item_id, quantity, total in [("r1", "m1", 2, "10.00"), ("r2", "m2", 7, "70.00")]:
+            order = create_test_order(restaurant_id=restaurant_id, status="delivered", total=total)
+            await order_repository.add_record(order)
+            await order_item_repository.add_record(
+                create_test_order_item(order_id=order.id, menu_item_id=menu_item_id, quantity=quantity)
+            )
+
+    @pytest.mark.anyio
+    async def test_counts_only_that_restaurant(self, order_repository, order_item_repository):
+        await self.seed(order_repository, order_item_repository)
+
+        counts = await report_service.get_order_status_counts(order_repository, "r1")
+
+        assert counts["delivered"] == 1
+
+    @pytest.mark.anyio
+    async def test_revenue_only_for_that_restaurant(self, order_repository, order_item_repository):
+        await self.seed(order_repository, order_item_repository)
+
+        revenue = await report_service.get_revenue_by_restaurant(order_repository, "r1")
+
+        assert revenue == {"r1": Decimal("10.00")}
+
+    @pytest.mark.anyio
+    async def test_top_items_only_for_that_restaurant(self, order_repository, order_item_repository):
+        await self.seed(order_repository, order_item_repository)
+
+        top = await report_service.get_top_menu_items(order_repository, order_item_repository, restaurant_id="r1")
+
+        assert top == [{"menu_item_id": "m1", "quantity": 2}]

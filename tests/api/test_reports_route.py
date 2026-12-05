@@ -79,3 +79,31 @@ class TestReportsResults:
         response = client.get("/api/reports/top-menu-items?limit=0", headers=auth_header(admin))
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+class TestReportsAreScopedForOwners:
+
+    def test_owner_only_sees_own_restaurant(self, repositories):
+        owner = create_test_restaurant_owner(email="owner@example.com", restaurant_id="r1")
+        admin = create_test_admin(email="admin@example.com")
+        add_user_to_repository(owner)
+        add_user_to_repository(admin)
+        add_order_to_repository(create_test_order(restaurant_id="r1", status="delivered", total="10.00"))
+        add_order_to_repository(create_test_order(restaurant_id="r2", status="delivered", total="70.00"))
+
+        owner_revenue = client.get("/api/reports/revenue-by-restaurant", headers=auth_header(owner)).json()
+        owner_counts = client.get("/api/reports/order-status-counts", headers=auth_header(owner)).json()
+        admin_revenue = client.get("/api/reports/revenue-by-restaurant", headers=auth_header(admin)).json()
+
+        assert owner_revenue == {"r1": "10.00"}
+        assert owner_counts["delivered"] == 1
+        assert admin_revenue == {"r1": "10.00", "r2": "70.00"}
+
+    def test_owner_without_restaurant_sees_nothing(self, repositories):
+        owner = create_test_restaurant_owner(email="owner@example.com")
+        add_user_to_repository(owner)
+        add_order_to_repository(create_test_order(restaurant_id="r1", status="delivered", total="10.00"))
+
+        response = client.get("/api/reports/revenue-by-restaurant", headers=auth_header(owner))
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json() == {}
