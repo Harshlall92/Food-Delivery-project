@@ -568,6 +568,7 @@ Tests can be run with the following command in your terminal:
 ```bash
 pytest -v
 ```
+### Account for testing 
 To test out different account, here are some login and different id 
 - customer account: 
   - Email:test@example.com 
@@ -585,8 +586,17 @@ To test out different account, here are some login and different id
   - Email: admin@pilates.com
   - Password: password
 - delivery_id: 01a242b3-49f9-7654-beb8-3babc3a97bf5
-- order_id: 01a242b0-bb6a-7740-9907-6704ea367388
+- order_id: 01a242b0-bb6a-7740-9907-6704ea367388'
 
+### Docker:
+- To run docker, need to have it running before (You will need the .env file provided in M3 doc)
+- Then do `docker compose up --build` 
+- The doc should still be on `http://127.0.0.1:8000/docs#/` and frontend should be in `http://localhost:3000/`
+- Use the testing account for testing different different roles 
+For the tar files, do it in these steps
+docker network create fd-net
+docker run -d --name backend --network fd-net --env-file .env -p 8000:8000 backend:m3
+docker run -d --name frontend --network fd-net -p 3000:80 frontend:m3
 ## Repository Structure
 
 ```
@@ -624,8 +634,14 @@ Food-Delivery-project/
 │   └── Software-Requirements-Specification.md
 ├── expF/
 │   ├── react/
+│   │   ├── Dockerfile
+│   │   ├── .dockerignore
+│   │   ├── docker-compose.yml      
 ├── tests/
 ├── PROVENANCE.md
+├── Dockerfile
+├── .dockerignore
+├── docker-compose.yml
 ├── .gitignore
 ├── requirements.txt
 └── README.md
