@@ -14,5 +14,24 @@
         "order_date": "2026-12-05T01:13:36.950149",
         "status": "pending",
         "total": "2.00"
+    },
+    {
+        "id": "01a243f9-cfa8-76e4-bb77-37f59644c498",
+        "customer_id": "01a1e9a4-021a-7f27-8546-c524b7f1ae7b",
+        "restaurant_id": "01a0fd78-2c5d-735a-b1f3-b8c18b0d708a",
+        "order_date": "2026-12-04T19:12:54.824645",
+        "status": "pending",
+        "total": "10.00",
+        "customer_name": "Test User",
+        "restaurant_name": "King Tap's",
+        "delivery_address": {
+            "address_line_1": "123 Main St",
+            "address_line_2": "Unit 4",
+            "city": "Vancouver",
+            "province": "BC",
+            "country": "Canada",
+            "postal_code": "V6B 1A1",
+            "label": "Home"
+        }
     }
 ]

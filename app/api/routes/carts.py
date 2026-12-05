@@ -4,11 +4,12 @@ from app.repositories.cart_repository import CartRepository
 from app.repositories.menu_item_repository import MenuItemRepository
 from app.repositories.restaurant_repository import RestaurantRepository
 from app.repositories.user_repository import UserRepository
-from app.schemas.cart import Cart, CartCreate, CartItemAdd, CartResponse
+from app.schemas.cart import Cart, CartCreate, CartItemAdd, CartItemUpdate, CartResponse
 from app.services import carts_service as cService
 from app.services.authentication import CurrentCustomer, CurrentUser, validate_role
 from app.services.exceptions import (
     CartNotFoundError,
+    CartItemNotFoundError,
     CustomerNotFoundError,
     DuplicateCartError,
     InactiveMenuItemError,
@@ -105,6 +106,47 @@ async def add_item_to_cart(current_user: CurrentCustomer, payload: CartItemAdd):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
     except (InvalidMenuItemError, InactiveMenuItemError) as e:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e))
+
+
+@router.patch(
+    "/me/items/{menu_item_id}",
+    response_model=Cart,
+    summary="Change an item's quantity in my cart",
+    description="Sets the quantity of a menu item already in the customer's cart and recalculates the subtotal.",
+    responses={
+        200: {"description": "Quantity updated; returns the updated cart"},
+        400: {"description": "The user is not active"},
+        401: {"description": "The user is not authenticated"},
+        403: {"description": "The user is not a customer"},
+        404: {"description": "The customer has no active cart, or the menu item is not in the cart"},
+        422: {"description": "Pydantic validation error (quantity must be at least 1)"},
+    },
+)
+async def update_cart_item_quantity(current_user: CurrentCustomer, menu_item_id: str, payload: CartItemUpdate):
+    try:
+        return await cService.update_cart_item_quantity(CartRepository(), current_user.id, menu_item_id, payload)
+    except (CartNotFoundError, CartItemNotFoundError) as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+
+
+@router.delete(
+    "/me/items/{menu_item_id}",
+    summary="Remove an item from my cart",
+    description="Removes a menu item from the customer's cart. Removing the last item deletes the cart.",
+    responses={
+        204: {"description": "Item removed"},
+        400: {"description": "The user is not active"},
+        401: {"description": "The user is not authenticated"},
+        403: {"description": "The user is not a customer"},
+        404: {"description": "The customer has no active cart, or the menu item is not in the cart"},
+    },
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def remove_cart_item(current_user: CurrentCustomer, menu_item_id: str):
+    try:
+        await cService.remove_cart_item(CartRepository(), current_user.id, menu_item_id)
+    except (CartNotFoundError, CartItemNotFoundError) as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
 
 
 @router.delete(

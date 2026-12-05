@@ -12,25 +12,19 @@ function money(value) {
 async function fetchReports(user, limit) {
   const isOwner = user.role === 'restaurant_owner'
 
-  // The report endpoints cover every restaurant. An owner only sees their own restaurant here,
-  // so ask for a long ranking and trim it down to their menu afterwards.
-  const [revenue, topItems] = await Promise.all([
+  // The server already limits an owner's reports to their own restaurant.
+  const [counts, revenue, topItems] = await Promise.all([
+    apiRequest('/api/reports/order-status-counts'),
     apiRequest('/api/reports/revenue-by-restaurant'),
-    apiRequest(`/api/reports/top-menu-items?limit=${isOwner ? 1000 : limit}`),
+    apiRequest(`/api/reports/top-menu-items?limit=${limit}`),
   ])
 
+  // The reports only return ids, so load the restaurant(s) and their menus to show names instead.
   let restaurants
-  let counts
   if (isOwner) {
-    const mine = await apiRequest('/api/restaurants/me')
-    const orders = await apiRequest(`/api/orders?${new URLSearchParams({ restaurant_id: mine.id })}`)
-    restaurants = [mine]
-    counts = Object.fromEntries(orderStatuses.map(status => [status, 0]))
-    orders.forEach(order => { counts[order.status] = (counts[order.status] || 0) + 1 })
+    restaurants = [await apiRequest('/api/restaurants/me')]
   } else {
-    counts = await apiRequest('/api/reports/order-status-counts')
     const list = await apiRequest('/api/restaurants')
-    // The reports only return ids, so load each restaurant's menu to show names instead.
     restaurants = await Promise.all(list.map(restaurant => apiRequest(`/api/restaurants/${restaurant.id}`).catch(() => restaurant)))
   }
 
@@ -44,7 +38,6 @@ async function fetchReports(user, limit) {
   })
 
   const revenueRows = Object.entries(revenue)
-    .filter(([restaurantId]) => !isOwner || restaurantNames[restaurantId])
     .map(([restaurantId, amount]) => ({
       id: restaurantId,
       name: restaurantNames[restaurantId] || `Restaurant ${restaurantId.slice(0, 8)}`,
@@ -53,8 +46,6 @@ async function fetchReports(user, limit) {
     .sort((a, b) => b.amount - a.amount)
 
   const topRows = topItems
-    .filter(item => !isOwner || menuItems[item.menu_item_id])
-    .slice(0, limit)
     .map(item => ({
       id: item.menu_item_id,
       name: menuItems[item.menu_item_id]?.name || `Menu item ${item.menu_item_id.slice(0, 8)}`,

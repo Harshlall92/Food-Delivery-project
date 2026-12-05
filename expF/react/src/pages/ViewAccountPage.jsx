@@ -53,10 +53,10 @@ function ViewAccountPage() {
     customer: 'Customer',
     restaurant_owner: 'Restaurant Owner',
     admin: 'Administrator',
+    driver: 'Driver',
   }
-  const profileEndpoint = user.role === 'customer'
-    ? `/api/users/c/${user.id}`
-    : `/api/users/r/${user.id}`
+  const profilePrefixes = { customer: 'c', restaurant_owner: 'r', driver: 'd' }
+  const profileEndpoint = `/api/users/${profilePrefixes[user.role]}/${user.id}`
 
   async function saveProfile(event) {
     event.preventDefault()
@@ -85,7 +85,7 @@ function ViewAccountPage() {
       country: 'Canada',
     }
     const endpoint = oldLabel
-      ? `/api/users/${user.id}/${encodeURIComponent(oldLabel)}`
+      ? `/api/users/c/${user.id}/${encodeURIComponent(oldLabel)}`
       : `/api/users/c/${user.id}`
 
     try {

@@ -307,6 +307,7 @@ Endpoints for user-related operations are available under the `/api/users/` path
     - `404 Not Found` - The restaurant owner with the given ID does not exist.
     - `409 Conflict` - A restaurant owner with the given email already exists.
     - `422 Unprocessable Entity` - The request body is invalid or missing required fields
+
 #### Driver account API Endpoints
 **Root:** `/api/users/d`
 
@@ -328,6 +329,7 @@ Endpoints for user-related operations are available under the `/api/users/` path
     - `404 Not Found` - The driver with the given ID does not exist.
     - `409 Conflict` - A driver with the given email already exists.
     - `422 Unprocessable Entity` - The request body is invalid or missing required fields
+
 #### Cart API Endpoints
 
 **Root:** `/api/carts`
@@ -372,6 +374,26 @@ Endpoints for user-related operations are available under the `/api/users/` path
     - `403 Forbidden` - The user does not have permission to add to the cart (is not the cart owner)
     - `404 Not Found` - The customer does not have an active cart, or the menu item does not exist
     - `422 Unprocessable Entity` - Invalid request body, the menu item is unavailable, or the menu item belongs to a different restaurant than the cart
+
+- `PATCH /me/items/{menu_item_id}` - Sets the quantity of an item already in the customer's cart and recalculates the subtotal.
+  - **Path parameter:** `menu_item_id` (string)
+  - **Request body** (`CartItemUpdate`): `{ "quantity": int (must be > 0) }`
+  - **Responses:**
+    - `200 OK` - Returns the updated `Cart`
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user is not a customer
+    - `404 Not Found` - The customer has no active cart, or the item is not in the cart
+    - `422 Unprocessable Entity` - The quantity is missing or less than 1
+
+- `DELETE /me/items/{menu_item_id}` - Removes an item from the customer's cart. Removing the last item deletes the cart.
+  - **Path parameter:** `menu_item_id` (string)
+  - **Responses:**
+    - `204 No Content` - The item was removed
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user is not a customer
+    - `404 Not Found` - The customer has no active cart, or the item is not in the cart
 
 #### Order API Endpoints
 

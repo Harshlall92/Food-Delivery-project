@@ -19,5 +19,13 @@
         "menu_item_id": "01a14168-8ce8-7d38-9d02-30cb0bb998ca",
         "quantity": 2,
         "price_per_item": "1.00"
+    },
+    {
+        "id": "01a243f9-cfa9-786a-a2c8-b0e63e18446f",
+        "order_id": "01a243f9-cfa8-76e4-bb77-37f59644c498",
+        "menu_item_id": "01a1416a-114a-7c6a-9c50-49aebbba4842",
+        "quantity": 1,
+        "price_per_item": "10.00",
+        "menu_item_name": "dumplings"
     }
 ]

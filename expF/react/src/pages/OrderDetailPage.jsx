@@ -38,6 +38,9 @@ function OrderDetailPage() {
       <div className="surface-card page-stack">
         <p>Order ID: <code>{order.order_id}</code></p>
         <p>Customer: {order.customer_name}</p>
+        {order.delivery_address && (
+          <p>Deliver to: {order.delivery_address.address_line_1}, {order.delivery_address.city}, {order.delivery_address.province} {order.delivery_address.postal_code}</p>
+        )}
         <p>Status: <strong>{order.status}</strong></p>
         <ul className="cart-list">
           {order.items.map((item, index) => (

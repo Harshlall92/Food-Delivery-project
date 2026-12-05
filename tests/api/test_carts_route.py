@@ -494,3 +494,59 @@ class TestAddItemToCartEndpoint:
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
+class TestCartItemEndpoints:
+
+    def endpoint(self, menu_item_id):
+        return f"/api/carts/me/items/{menu_item_id}"
+
+    def add_customer_with_cart(self, setup_test):
+        customer = create_test_customer()
+        add_user_to_repository(customer)
+        add_cart_to_repository(create_test_cart(
+            customer_id=customer.id, restaurant_id=setup_test.active_restaurant.id,
+            items=[
+                create_test_cart_item(menu_item_id=setup_test.available_item_1.id, quantity=1, price="5.00"),
+                create_test_cart_item(menu_item_id=setup_test.available_item_2.id, quantity=1, price="10.00"),
+            ],
+            subtotal="15.00",
+        ))
+        return customer
+
+    def test_updates_quantity(self, setup_test):
+        customer = self.add_customer_with_cart(setup_test)
+
+        response = client.patch(self.endpoint(setup_test.available_item_1.id), headers=auth_header(customer), json={"quantity": 3})
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["subtotal"] == "25.00"  # 3 x 5.00 + 10.00
+
+    @pytest.mark.parametrize("invalid_quantity", [0, -1, "two"])
+    def test_rejects_invalid_quantity(self, setup_test, invalid_quantity):
+        customer = self.add_customer_with_cart(setup_test)
+
+        response = client.patch(self.endpoint(setup_test.available_item_1.id), headers=auth_header(customer), json={"quantity": invalid_quantity})
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    def test_removes_item(self, setup_test):
+        customer = self.add_customer_with_cart(setup_test)
+
+        response = client.delete(self.endpoint(setup_test.available_item_1.id), headers=auth_header(customer))
+
+        assert response.status_code == status.HTTP_204_NO_CONTENT
+        cart = client.get(f"/api/carts/{customer.id}", headers=auth_header(customer)).json()
+        assert [item["menu_item_id"] for item in cart["items"]] == [setup_test.available_item_2.id]
+
+    def test_item_not_in_cart_returns_404(self, setup_test):
+        customer = self.add_customer_with_cart(setup_test)
+
+        assert client.patch(self.endpoint("missing"), headers=auth_header(customer), json={"quantity": 2}).status_code == status.HTTP_404_NOT_FOUND
+        assert client.delete(self.endpoint("missing"), headers=auth_header(customer)).status_code == status.HTTP_404_NOT_FOUND
+
+    def test_forbids_non_customer(self, setup_test):
+        admin = create_test_admin()
+        add_user_to_repository(admin)
+
+        response = client.delete(self.endpoint(setup_test.available_item_1.id), headers=auth_header(admin))
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
