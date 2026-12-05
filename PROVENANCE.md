@@ -72,7 +72,23 @@
 - **Commit:** `d38f5eda94e415ab1270dbad6a3966f1b1789b0b`
 - **Prompt Summary:**  The delivery and reports pages with an new user type was implemented according to an approved plan. The implementation was guided using the existing API endpoints and design specifications. 
 
-@LikhithaDoddi did not use AI in this project
+## Entry: API and Backend Workflow Troubleshooting
+- **Date (UTC):** 2026-12-04 1:20:00
+- **Status:** AI-assisted (human-reviewed & edited)
+- **Agent** Claude
+- **Model** `Sonnet 5.5`
+- **Author / Reviewer:** @Likhithadoddi
+Prompt Summary: Investigated unexpected behaviour in the API and backend workflows. Asked the AI to trace the relevant code paths, check the existing endpoint implementations, identify possible causes of errors, and suggest fixes consistent with the project's existing patterns. Reviewed and tested the suggested changes.
+- **Files Modified:** `order_service.py`
+
+## Entry: Docker Troubleshooting
+- **Date (UTC):** 2026-12-04 22:26:00
+- **Status:** AI-assisted (human-reviewed & edited)
+- **Agent** Claude
+- **Model** `Sonnet 5.5`
+- **Author / Reviewer:** @Likhithadoddi
+Prompt Summary: Investigated why docker compose up --build failed
+- **Files Modified:** `docker-compose.yml`
 
 ## Entry: Cart retrieval workflow (Task 5.1.3)
 - **Date (UTC):** 2026-11-20 22:27:16

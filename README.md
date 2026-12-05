@@ -97,6 +97,33 @@ npm run dev
 
 `npm install` is only needed the first time and after dependencies change. Open the address Vite prints (usually http://localhost:5173). Requests to `/api` are forwarded to the backend on port 8000, so keep the backend running.
 
+## Running with Docker (M3 release)
+
+The release is two containers: the FastAPI backend and the React frontend (built and served by nginx). Copies of the Docker files are in `docs/milestone3/`.
+
+**From the image files (no rebuild needed):**
+
+```
+docker load -i backend-m3.tar
+docker load -i frontend-m3.tar
+docker compose up
+```
+
+**Or build from source:**
+
+```
+docker compose up --build
+```
+
+**Open:**
+
+- Frontend: http://localhost:3000
+- API docs (Swagger): http://localhost:8000/docs
+
+Note: the logs show `0.0.0.0:8000`. That only means the server accepts connections from outside the container; it is not an address you can open in the browser. Use `localhost` instead.
+
+Stop with `Ctrl + C`, or run `docker compose down`.
+
 ### API Endpoint Paths
 
 API documentation can be found at: `/docs`
