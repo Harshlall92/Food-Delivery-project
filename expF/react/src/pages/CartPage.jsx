@@ -11,6 +11,7 @@ function CartPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const hasAddress = Boolean(user.addresses?.length)
 
   useEffect(() => {
     let active = true
@@ -83,6 +84,11 @@ function CartPage() {
           ) : <p>Your cart has no items.</p>}
           <p className="cart-total">Subtotal <strong>${Number(cart.sub_total).toFixed(2)}</strong></p>
           <p className="muted">Item quantities and individual removals are not supported by the current cart API.</p>
+          {!hasAddress && (
+            <p className="error-message" role="alert">
+              Add a delivery address before placing an order. <Link to="/account">Go to My account</Link>
+            </p>
+          )}
           <div className="button-row">
             <button type="button" onClick={checkout} disabled={submitting || !cart.items.length}>
               {submitting ? 'Processing…' : 'Place order'}

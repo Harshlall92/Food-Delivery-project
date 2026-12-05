@@ -25,6 +25,7 @@ from app.services.exceptions import (
     OrderNotFoundError,
     OrderNotCancellableError,
     RestaurantNotFoundError,
+    CustomerAddressNotFoundError,
 )
 
 router = APIRouter(
@@ -55,7 +56,7 @@ async def checkout_cart(current_user: CurrentCustomer):
             OrderRepository(), OrderItemRepository(), CartRepository(),
             UserRepository(), RestaurantRepository(), MenuItemRepository(), OrderCreate(customer_id=current_user.id),
         )
-    except (CustomerNotFoundError, InvalidRoleError, InactiveUserError, CartNotFoundError) as e:
+    except (CustomerNotFoundError, InvalidRoleError, InactiveUserError, CartNotFoundError, CustomerAddressNotFoundError) as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
     except CartRestaurantMismatchError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))

@@ -29,6 +29,17 @@ from tests.util.fixtures import (
 )
 from tests.util.helpers import add_user_to_repository
 
+address = [
+            {
+                "address_line_1": "123 Main St",
+                "address_line_2": "Unit 4",
+                "city": "Vancouver",
+                "province": "BC",
+                "country": "Canada",
+                "postal_code": "V6B 1A1",
+                "label": "Home"
+            }
+    ]
 
 @pytest.fixture
 def repositories(order_repository, order_item_repository, cart_repository,
@@ -42,8 +53,8 @@ async def seed_checkout_data(repositories):
     m1 and m2 available in r1, m3 unavailable in r1, m4 available in r2."""
     _, _, _, user_repository, restaurant_repository, menu_item_repository = repositories
 
-    customer = create_test_customer(email="customer@example.com")
-    inactive_customer = create_test_customer(email="inactive@example.com", active=False)
+    customer = create_test_customer(email="customer@example.com", addresses=address)
+    inactive_customer = create_test_customer(email="inactive@example.com", active=False, addresses=address)
     owner = create_test_restaurant_owner(email="owner@example.com")
     for user in (customer, inactive_customer, owner):
         await user_repository.add_record(user)
@@ -434,7 +445,7 @@ class TestCancelOrder:
     @pytest.mark.anyio
     @pytest.mark.parametrize("current", ["pending", "confirmed"])
     async def test_customer_cancels_own_eligible_order(self, order_repository, current):
-        customer = create_test_customer()
+        customer = create_test_customer(addresses=address)
         order = create_test_order(customer_id=customer.id, status=current)
         await order_repository.add_record(order)
 
@@ -446,7 +457,7 @@ class TestCancelOrder:
     @pytest.mark.anyio
     @pytest.mark.parametrize("current", ["preparing", "ready", "picked up", "delivered", "cancelled"])
     async def test_ineligible_order_is_not_cancelled(self, order_repository, current):
-        customer = create_test_customer()
+        customer = create_test_customer(addresses=address)
         order = create_test_order(customer_id=customer.id, status=current)
         await order_repository.add_record(order)
 
@@ -468,7 +479,7 @@ class TestCancelOrder:
 
     @pytest.mark.anyio
     async def test_customer_cannot_cancel_another_customers_order(self, order_repository):
-        customer = create_test_customer()
+        customer = create_test_customer(addresses=address)
         order = create_test_order(customer_id="someone_else")
         await order_repository.add_record(order)
 

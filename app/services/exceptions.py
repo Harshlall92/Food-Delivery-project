@@ -29,7 +29,9 @@ class CustomerNotFoundError(ItemNotFoundError):
 class RestaurantNotFoundError(ItemNotFoundError):
     """Raised when a restaurant is not found."""
     pass
-
+class CustomerAddressNotFoundError(ItemNotFoundError):
+    """Rasied when customer address is empty"""
+    pass
 class MenuItemNotFoundError(ItemNotFoundError):
     """Raised when a menu item does not exist."""
     pass

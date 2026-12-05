@@ -17,7 +17,17 @@
         "last_name": "User",
         "active": true,
         "role": "customer",
-        "addresses": [],
+        "addresses": [
+            {
+                "address_line_1": "123 Main St",
+                "address_line_2": "Unit 4",
+                "city": "Vancouver",
+                "province": "BC",
+                "country": "Canada",
+                "postal_code": "V6B 1A1",
+                "label": "Home"
+            }
+        ],
         "payment_method": null
     },
     {

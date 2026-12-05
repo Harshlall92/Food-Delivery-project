@@ -25,7 +25,8 @@ from app.services.exceptions import (
     InvalidOrderStatusError,
     InvalidOrderTransitionError,
     OrderNotFoundError,
-    OrderNotCancellableError
+    OrderNotCancellableError,
+    CustomerAddressNotFoundError,
 )
 from app.repositories.exceptions import MenuItemNotFoundError as RepoMenuItemNotFoundError
 from app.repositories.exceptions import RestaurantNotFoundError as RepoRestaurantNotFoundError
@@ -89,6 +90,8 @@ async def checkout_cart(
 
     if not customer.active:
         raise InactiveUserError(f"Customer with id {data.customer_id} is not active.")
+    if not customer.addresses:
+        raise CustomerAddressNotFoundError(f"Customer with id {data.customer_id} has no address.")
 
     cart = await cart_repository.get_cart_by_customer_id(data.customer_id)
     if cart is None:
