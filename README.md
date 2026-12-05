@@ -624,8 +624,14 @@ Food-Delivery-project/
 │   └── Software-Requirements-Specification.md
 ├── expF/
 │   ├── react/
+│   │   ├── Dockerfile
+│   │   ├── .dockerignore
+│   │   ├── docker-compose.yml      
 ├── tests/
 ├── PROVENANCE.md
+├── Dockerfile
+├── .dockerignore
+├── docker-compose.yml
 ├── .gitignore
 ├── requirements.txt
 └── README.md
