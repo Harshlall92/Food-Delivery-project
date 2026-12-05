@@ -1,0 +1,17 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    image: backend-m3
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build:
+      context: ./expF/react
+    image: frontend-m3
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
