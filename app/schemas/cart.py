@@ -25,7 +25,11 @@ class CartItemAdd(BaseModel):
 class CartCreate(CartItemAdd):
     customer_id: str = Field(min_length =1)
 
+class CartItemUpdate(BaseModel):
+    quantity: PositiveInt
+
 class CartItemResponse(BaseModel):
+    menu_item_id: str
     menu_item_name: str
     quantity: CartQuantity
     price: Price

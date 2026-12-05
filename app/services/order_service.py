@@ -8,7 +8,7 @@ from app.repositories.restaurant_repository import RestaurantRepository
 from app.repositories.user_repository import UserRepository
 from app.schemas.order import Order, OrderCreate, OrderItem, OrderItemResponse, OrderResponse, OrderStatus, OrderStatusUpdate
 from typing import get_args
-from app.schemas.user import Admin, AnyUser, RestaurantOwner
+from app.schemas.user import Admin, AnyUser, Customer, CustomerAddress, RestaurantOwner
 from app.services.authentication import CurrentUser
 from app.services.exceptions import (
     CartNotFoundError,
@@ -25,7 +25,8 @@ from app.services.exceptions import (
     InvalidOrderStatusError,
     InvalidOrderTransitionError,
     OrderNotFoundError,
-    OrderNotCancellableError
+    OrderNotCancellableError,
+    CustomerAddressNotFoundError,
 )
 from app.repositories.exceptions import MenuItemNotFoundError as RepoMenuItemNotFoundError
 from app.repositories.exceptions import RestaurantNotFoundError as RepoRestaurantNotFoundError
@@ -70,6 +71,17 @@ async def _save_status(order_repository: OrderRepository, order: Order, new_stat
         raise OrderNotFoundError(f"Order with id {order.id} not found for update.")
     return updated
 
+def _choose_delivery_address(customer: Customer, address_label: str | None) -> CustomerAddress:
+    """Uses the address with the given label, or the customer's first saved address if no label is given."""
+    if address_label is None:
+        return customer.addresses[0]
+
+    for address in customer.addresses:
+        if address.label == address_label:
+            return address
+
+    raise CustomerAddressNotFoundError(f"Customer with id {customer.id} has no address labelled '{address_label}'.")
+
 async def checkout_cart(
         order_repository: OrderRepository,
         order_item_repository: OrderItemRepository,
@@ -89,6 +101,8 @@ async def checkout_cart(
 
     if not customer.active:
         raise InactiveUserError(f"Customer with id {data.customer_id} is not active.")
+    if not customer.addresses:
+        raise CustomerAddressNotFoundError(f"Customer with id {data.customer_id} has no address.")
 
     cart = await cart_repository.get_cart_by_customer_id(data.customer_id)
     if cart is None:
@@ -122,15 +136,14 @@ async def checkout_cart(
         prices.append(Decimal(str(menu_item.price)).quantize(Decimal("0.01")))
         names.append(menu_item.name)
 
-    delivery_address = None
-    if customer.addresses:
-        delivery_address = customer.addresses[0]
+    delivery_address = _choose_delivery_address(customer, data.address_label)
 
     order = Order(
         customer_id=data.customer_id,
         restaurant_id=cart.restaurant_id,
         status="pending",
         total=sum((price * item.quantity for item, price in zip(cart.items, prices)), Decimal("0.00")),
+        customer_name=f"{customer.first_name} {customer.last_name}",
         restaurant_name=restaurant.name,
         delivery_address=delivery_address,
     )
@@ -213,10 +226,12 @@ async def _build_order_response(
         ) -> OrderResponse:
     
 
-    customer = await user_repository.get_by_id(order.customer_id)
-    
-    if customer is None:
-        raise CustomerNotFoundError(f"Customer with id {order.customer_id} not found.")
+    customer_name = order.customer_name
+    if customer_name is None:
+        customer = await user_repository.get_by_id(order.customer_id)
+        if customer is None:
+            raise CustomerNotFoundError(f"Customer with id {order.customer_id} not found.")
+        customer_name = f"{customer.first_name} {customer.last_name}"
 
     try:
         restaurant_name = order.restaurant_name
@@ -240,7 +255,7 @@ async def _build_order_response(
 
     return OrderResponse(
         order_id=order.id,
-        customer_name=f"{customer.first_name} {customer.last_name}",
+        customer_name=customer_name,
         restaurant_name=restaurant_name,
         order_date=order.order_date,
         status=order.status,

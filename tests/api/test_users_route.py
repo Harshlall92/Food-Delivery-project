@@ -39,7 +39,8 @@ def create_user_payload(*,
         ("/api/users/c/some-owner-id", "POST", {"email": "updated@example.com"}),
         ("/api/users/c/some-customer-id", "PATCH", {"email": "updated@example.com"}),
         ("/api/users/c/some-customer-id/Home", "PATCH", {"address_line_1": "456 Elm St"}),
-        ("/api/users/r/some-owner-id", "PATCH", {"email": "updated@example.com"})
+        ("/api/users/r/some-owner-id", "PATCH", {"email": "updated@example.com"}),
+        ("/api/users/me", "GET", None)
     ]
 )
 def test_requires_authentication(authorization_header, endpoint, method, payload):
@@ -58,6 +59,7 @@ def test_requires_authentication(authorization_header, endpoint, method, payload
         ("/api/users/c/some-customer-id/Home", "PATCH", {"address_line_1": "456 Elm St"}, "customer"),
         ("/api/users/c/some-customer-id", "POST", {"label": "Home", "address_line_1": "123 Main St", "city": "Testville", "province": "BC", "postal_code": "A1A 1A1"}, "customer"),
         ("/api/users/r/some-owner-id", "PATCH", {"email": "updated@example.com"}, "restaurant_owner"),
+        ("/api/users/c/some-customer-id", "PATCH", {"email": "updated@example.com"}, "customer")
     ]
 )
 def test_rejects_inactive_user(endpoint, method, payload, role):
@@ -67,6 +69,24 @@ def test_rejects_inactive_user(endpoint, method, payload, role):
     response = client.request(method, endpoint, headers=auth_header(user), json=payload)
 
     assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+class TestGetMeEndpoint:
+
+    endpoint = "/api/users/me"
+
+    @pytest.mark.parametrize(
+        "role",
+        ["customer", "restaurant_owner", "admin"]
+    )
+    def test_returns_current_user_info_for_any_role(self, role):
+        user = create_user_with_role(role)
+        add_user_to_repository(user)
+
+        response = client.get(self.endpoint, headers=auth_header(user))
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["email"] == user.email
+        assert "password" not in response.json()
 
 class TestCustomerRoutes:
 

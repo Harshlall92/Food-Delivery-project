@@ -11,20 +11,21 @@ class RestaurantRepository(BaseRepository[Restaurant]):
 
     async def get_by_name(self, name: str) -> list[Restaurant]:
         data = await self.get_all()
+        needle = name.strip().casefold()
 
         return [
             restaurant
             for restaurant in data
-            if name in restaurant.name
+            if needle in restaurant.name.casefold()
         ]
 
     async def get_by_cuisine(self, cuisine: str) -> list[Restaurant]:
         data = await self.get_all()
-        
+        needle = cuisine.strip().casefold()
         return [
             restaurant
             for restaurant in data
-            if restaurant.cuisine == cuisine
+            if restaurant.cuisine.casefold() == needle
         ]
 
     async def get_all_cuisine(self) -> list[str]:

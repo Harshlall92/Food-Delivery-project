@@ -16,7 +16,17 @@ class OrdersTestEnvironment:
     users = {}
     carts = {}
     orders = {}
-
+    address = [
+            {
+                "address_line_1": "123 Main St",
+                "address_line_2": "Unit 4",
+                "city": "Vancouver",
+                "province": "BC",
+                "country": "Canada",
+                "postal_code": "V6B 1A1",
+                "label": "Home"
+            }
+    ]
     def __init__(self, *, carts: bool = False, orders: bool = False):
         self.test_restaurants()
         self.test_users()
@@ -45,9 +55,9 @@ class OrdersTestEnvironment:
 
     def test_users(self):
         self.users = {}
-        self.users["customer1"] = create_test_customer(email="customer1@example.com", active=True)
-        self.users["customer2"] = create_test_customer(email="customer2@example.com", active=True)
-        self.users["inactive_customer"] = create_test_customer(email="inactive@example.com", active=False)
+        self.users["customer1"] = create_test_customer(email="customer1@example.com", active=True, addresses=self.address)
+        self.users["customer2"] = create_test_customer(email="customer2@example.com", active=True, addresses=self.address)
+        self.users["inactive_customer"] = create_test_customer(email="inactive@example.com", active=False, addresses=self.address)
         self.users["owner1"] = create_test_restaurant_owner(email="owner1@example.com", restaurant_id=self.restaurants["active_restaurant"].id, active=True)
         self.users["owner2"] = create_test_restaurant_owner(email="owner2@example.com", restaurant_id=self.restaurants["inactive_restaurant"].id, active=True)
         self.users["admin"] = create_test_admin(email="admin@example.com")

@@ -29,7 +29,9 @@ class CustomerNotFoundError(ItemNotFoundError):
 class RestaurantNotFoundError(ItemNotFoundError):
     """Raised when a restaurant is not found."""
     pass
-
+class CustomerAddressNotFoundError(ItemNotFoundError):
+    """Rasied when customer address is empty"""
+    pass
 class MenuItemNotFoundError(ItemNotFoundError):
     """Raised when a menu item does not exist."""
     pass
@@ -97,3 +99,6 @@ class InvalidOrderTransitionError(ServiceError):
 class OrderNotCancellableError(InvalidOrderTransitionError):
     """Raised when an order is cancelled from a status that does not allow cancellation."""
     pass
+
+class CartItemNotFoundError(ServiceError):
+    """Raised when a menu item is not in the customer's cart."""

@@ -5,6 +5,7 @@ import pytest
 from app.schemas.menu_item import MenuItem
 from app.schemas.order import OrderCreate, OrderStatusUpdate
 from app.schemas.restaurant import Restaurant
+from app.schemas.user import CustomerAddress
 from app.services import order_service
 from app.services.exceptions import (
     CartNotFoundError,
@@ -17,6 +18,7 @@ from app.services.exceptions import (
     InvalidRoleError,
     MenuItemNotFoundError,
     RestaurantNotFoundError,
+    CustomerAddressNotFoundError,
     InvalidOrderStatusError,
     InvalidOrderTransitionError,
     OrderNotCancellableError,
@@ -29,6 +31,17 @@ from tests.util.fixtures import (
 )
 from tests.util.helpers import add_user_to_repository
 
+address = [
+            {
+                "address_line_1": "123 Main St",
+                "address_line_2": "Unit 4",
+                "city": "Vancouver",
+                "province": "BC",
+                "country": "Canada",
+                "postal_code": "V6B 1A1",
+                "label": "Home"
+            }
+    ]
 
 @pytest.fixture
 def repositories(order_repository, order_item_repository, cart_repository,
@@ -42,8 +55,8 @@ async def seed_checkout_data(repositories):
     m1 and m2 available in r1, m3 unavailable in r1, m4 available in r2."""
     _, _, _, user_repository, restaurant_repository, menu_item_repository = repositories
 
-    customer = create_test_customer(email="customer@example.com")
-    inactive_customer = create_test_customer(email="inactive@example.com", active=False)
+    customer = create_test_customer(email="customer@example.com", addresses=address)
+    inactive_customer = create_test_customer(email="inactive@example.com", active=False, addresses=address)
     owner = create_test_restaurant_owner(email="owner@example.com")
     for user in (customer, inactive_customer, owner):
         await user_repository.add_record(user)
@@ -323,13 +336,17 @@ class TestOrderSnapshot:
         assert response.delivery_address.address_line_1 == "1 Old St"
 
     @pytest.mark.anyio
-    async def test_customer_without_address_gets_no_address(self, repositories):
-        customer, _, _ = await seed_checkout_data(repositories)
+    async def test_customer_without_address_cannot_checkout(self, repositories):
+        cart_repository, user_repository = repositories[2], repositories[3]
+        await seed_checkout_data(repositories)
+        customer = create_test_customer(email="no-address@example.com")
+        await user_repository.add_record(customer)
         await add_cart(repositories, customer.id)
 
-        order = await checkout(repositories, customer.id)
+        with pytest.raises(CustomerAddressNotFoundError):
+            await checkout(repositories, customer.id)
 
-        assert order.delivery_address is None
+        assert await cart_repository.get_cart_by_customer_id(customer.id) is not None
 
 class TestValidateStatusTransition:
 
@@ -434,7 +451,7 @@ class TestCancelOrder:
     @pytest.mark.anyio
     @pytest.mark.parametrize("current", ["pending", "confirmed"])
     async def test_customer_cancels_own_eligible_order(self, order_repository, current):
-        customer = create_test_customer()
+        customer = create_test_customer(addresses=address)
         order = create_test_order(customer_id=customer.id, status=current)
         await order_repository.add_record(order)
 
@@ -446,7 +463,7 @@ class TestCancelOrder:
     @pytest.mark.anyio
     @pytest.mark.parametrize("current", ["preparing", "ready", "picked up", "delivered", "cancelled"])
     async def test_ineligible_order_is_not_cancelled(self, order_repository, current):
-        customer = create_test_customer()
+        customer = create_test_customer(addresses=address)
         order = create_test_order(customer_id=customer.id, status=current)
         await order_repository.add_record(order)
 
@@ -468,7 +485,7 @@ class TestCancelOrder:
 
     @pytest.mark.anyio
     async def test_customer_cannot_cancel_another_customers_order(self, order_repository):
-        customer = create_test_customer()
+        customer = create_test_customer(addresses=address)
         order = create_test_order(customer_id="someone_else")
         await order_repository.add_record(order)
 
@@ -735,3 +752,54 @@ class TestQueryOrders:
             responses = await query_orders(repositories, current_user=owner, customer_id=customer.id, status="pending")
 
             assert [r.order_id for r in responses] == [orders[0].id]
+
+
+HOME = CustomerAddress(label="Home", address_line_1="1 Home St", city="Kelowna", province="BC", postal_code="V1V 1V1")
+WORK = CustomerAddress(label="Work", address_line_1="2 Work Ave", city="Kelowna", province="BC", postal_code="V1V 2V2")
+
+
+class TestCheckoutDeliveryAddress:
+
+    async def add_customer_with_addresses(self, repositories):
+        user_repository = repositories[3]
+        await seed_checkout_data(repositories)
+        customer = create_test_customer(email="addresses@example.com", addresses=[HOME, WORK])
+        await user_repository.add_record(customer)
+        await add_cart(repositories, customer.id)
+        return customer
+
+    @pytest.mark.anyio
+    async def test_uses_first_saved_address_by_default(self, repositories):
+        customer = await self.add_customer_with_addresses(repositories)
+
+        order = await checkout(repositories, customer.id)
+
+        assert order.delivery_address == HOME
+
+    @pytest.mark.anyio
+    async def test_uses_chosen_address(self, repositories):
+        customer = await self.add_customer_with_addresses(repositories)
+
+        order = await order_service.checkout_cart(*repositories, data=OrderCreate(customer_id=customer.id, address_label="Work"))
+
+        assert order.delivery_address == WORK
+
+    @pytest.mark.anyio
+    async def test_unknown_address_label_raises_and_keeps_cart(self, repositories):
+        cart_repository = repositories[2]
+        customer = await self.add_customer_with_addresses(repositories)
+
+        with pytest.raises(CustomerAddressNotFoundError):
+            await order_service.checkout_cart(*repositories, data=OrderCreate(customer_id=customer.id, address_label="Cottage"))
+
+        assert await cart_repository.get_cart_by_customer_id(customer.id) is not None
+
+    @pytest.mark.anyio
+    async def test_order_saves_customer_name(self, repositories):
+        order_repository, _, _, user_repository, *_ = repositories
+        customer = await self.add_customer_with_addresses(repositories)
+
+        order = await checkout(repositories, customer.id)
+        await user_repository.update_record(customer.id, customer.model_copy(update={"first_name": "Renamed"}))
+
+        assert (await order_repository.get_by_id(order.id)).customer_name == "Test User"

@@ -140,14 +140,14 @@ class TestCartItemAddModel:
 class TestCartResponseModels:
 
     def test_cart_item_response_valid(self):
-        item = CartItemResponse(menu_item_name="Pizza", quantity=2, price=Decimal("5.00"))
+        item = CartItemResponse(menu_item_id="m1", menu_item_name="Pizza", quantity=2, price=Decimal("5.00"))
         assert item.menu_item_name == "Pizza"
         assert item.price == Decimal("5.00")
 
     @pytest.mark.parametrize("quantity", [0, -1])
     def test_cart_item_response_invalid_quantity(self, quantity):
         with pytest.raises(ValidationError):
-            CartItemResponse(menu_item_name="Pizza", quantity=quantity, price=Decimal("5.00"))
+            CartItemResponse(menu_item_id="m1", menu_item_name="Pizza", quantity=quantity, price=Decimal("5.00"))
 
     def test_cart_response_allows_empty_cart(self):
         cart = CartResponse(restaurant_name="R", items=[], total_quantity=0, sub_total=Decimal("0.00"))

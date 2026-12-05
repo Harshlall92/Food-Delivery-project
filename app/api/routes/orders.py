@@ -25,6 +25,7 @@ from app.services.exceptions import (
     OrderNotFoundError,
     OrderNotCancellableError,
     RestaurantNotFoundError,
+    CustomerAddressNotFoundError,
 )
 
 router = APIRouter(
@@ -38,24 +39,27 @@ router = APIRouter(
     response_model=Order,
     status_code=status.HTTP_201_CREATED,
     summary="Checkout a customer's cart",
-    description="Creates an order from the customer's cart using current menu prices, then deletes the cart.",
+    description=(
+        "Creates an order from the customer's cart using current menu prices, then deletes the cart. "
+        "address_label picks one of the customer's saved addresses; without it the first saved address is used."
+    ),
     responses={
         201: {"description": "Order created"},
         400: {"description": "The customer is inactive"},
         401: {"description": "The customer is not authenticated"},
         403: {"description": "The user is not a customer"},
-        404: {"description": "The customer not found or has no active cart"},
+        404: {"description": "The customer not found, has no active cart, has no saved address, or has no address with the given label"},
         409: {"description": "A cart item belongs to a different restaurant than the cart"},
         422: {"description": "Pydantic validation error, empty cart, or the restaurant or a menu item is missing or inactive"},
     },
 )
-async def checkout_cart(current_user: CurrentCustomer):
+async def checkout_cart(current_user: CurrentCustomer, address_label: str | None = None):
     try:
         return await oService.checkout_cart(
             OrderRepository(), OrderItemRepository(), CartRepository(),
-            UserRepository(), RestaurantRepository(), MenuItemRepository(), OrderCreate(customer_id=current_user.id),
+            UserRepository(), RestaurantRepository(), MenuItemRepository(), OrderCreate(customer_id=current_user.id, address_label=address_label),
         )
-    except (CustomerNotFoundError, InvalidRoleError, InactiveUserError, CartNotFoundError) as e:
+    except (CustomerNotFoundError, InvalidRoleError, InactiveUserError, CartNotFoundError, CustomerAddressNotFoundError) as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
     except CartRestaurantMismatchError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))

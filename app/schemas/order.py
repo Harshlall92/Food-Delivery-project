@@ -3,7 +3,8 @@ from pydantic import BaseModel, Field, PlainSerializer, PositiveInt
 from typing_extensions import Annotated, Literal
 from uuid6 import uuid7
 
-from app.schemas.common import BaseAddress, Price
+from app.schemas.common import Price
+from app.schemas.user import CustomerAddress
 
 OrderStatus = Literal["pending", "confirmed", "preparing", "ready", "picked up", "delivered", "cancelled"]
 
@@ -24,11 +25,13 @@ class Order(BaseModel):
     order_date: OrderDate = Field(default_factory=datetime.now)
     status: OrderStatus = "pending"
     total: Price
+    customer_name: str | None = None
     restaurant_name: str | None = None
-    delivery_address: BaseAddress | None = None
+    delivery_address: CustomerAddress | None = None
 
 class OrderCreate(BaseModel):
     customer_id: str
+    address_label: str | None = None
 
 class OrderStatusUpdate(BaseModel):
     status: OrderStatus
@@ -46,4 +49,4 @@ class OrderResponse(BaseModel):
     status: OrderStatus
     total: Price
     items: list[OrderItemResponse]
-    delivery_address: BaseAddress | None = None
+    delivery_address: CustomerAddress | None = None

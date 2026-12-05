@@ -19,7 +19,7 @@ class TestTokenEndpoint:
         add_user_to_repository(customer)
 
         response = client.post(
-            "/token",
+            "/api/token",
             data={"username": customer.email, "password": PASSWORD},
         )
 
@@ -36,7 +36,7 @@ class TestTokenEndpoint:
     )
     def test_rejects_invalid_credentials(self,mocked_user_repository, username, password):
         response = client.post(
-            "/token",
+            "/api/token",
             data={"username": username, "password": password}
         )
 
@@ -45,7 +45,7 @@ class TestTokenEndpoint:
 
     def test_rejects_missing_credentials(self):
         response = client.post(
-            "/token",
+            "/api/token",
             data={"username": "customer@example.com"}
         )
 

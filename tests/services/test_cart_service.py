@@ -2,11 +2,12 @@ from decimal import Decimal
 
 import pytest
 
-from app.schemas.cart import CartCreate, CartItemAdd
+from app.schemas.cart import CartCreate, CartItemAdd, CartItemUpdate
 from app.schemas.menu_item import MenuItem
 from app.schemas.restaurant import Restaurant
 from app.services import carts_service
 from app.services.exceptions import (
+    CartItemNotFoundError,
     CartNotFoundError,
     CustomerNotFoundError,
     DuplicateCartError,
@@ -159,6 +160,76 @@ class TestDeleteCart:
     async def test_delete_cart_not_found_raises(self, cart_repository):
         with pytest.raises(CartNotFoundError, match="Cart for customer with id non_existent_user_id not found."):
             await carts_service.delete_cart(cart_repository, "non_existent_user_id")
+
+
+async def add_two_item_cart(cart_repository):
+    """Cart for c1 with m1 (2 x 5.00) and m2 (1 x 2.50), subtotal 12.50."""
+    await cart_repository.add_record(create_test_cart(
+        customer_id="c1",
+        restaurant_id="r1",
+        items=[
+            create_test_cart_item(menu_item_id="m1", quantity=2, price="5.00"),
+            create_test_cart_item(menu_item_id="m2", quantity=1, price="2.50"),
+        ],
+        subtotal="12.50",
+    ))
+
+
+class TestUpdateCartItemQuantity:
+
+    @pytest.mark.anyio
+    async def test_sets_quantity_and_recalculates_subtotal(self, cart_repository):
+        await add_two_item_cart(cart_repository)
+
+        cart = await carts_service.update_cart_item_quantity(cart_repository, "c1", "m1", CartItemUpdate(quantity=5))
+
+        assert [item.quantity for item in cart.items] == [5, 1]
+        assert cart.subtotal == Decimal("27.50")
+        saved = await cart_repository.get_cart_by_customer_id("c1")
+        assert saved.subtotal == Decimal("27.50")
+
+    @pytest.mark.anyio
+    async def test_item_not_in_cart_raises_and_leaves_cart_unchanged(self, cart_repository):
+        await add_two_item_cart(cart_repository)
+
+        with pytest.raises(CartItemNotFoundError):
+            await carts_service.update_cart_item_quantity(cart_repository, "c1", "missing", CartItemUpdate(quantity=3))
+
+        saved = await cart_repository.get_cart_by_customer_id("c1")
+        assert saved.subtotal == Decimal("12.50")
+
+    @pytest.mark.anyio
+    async def test_no_cart_raises(self, cart_repository):
+        with pytest.raises(CartNotFoundError):
+            await carts_service.update_cart_item_quantity(cart_repository, "c1", "m1", CartItemUpdate(quantity=3))
+
+
+class TestRemoveCartItem:
+
+    @pytest.mark.anyio
+    async def test_removes_item_and_recalculates_subtotal(self, cart_repository):
+        await add_two_item_cart(cart_repository)
+
+        cart = await carts_service.remove_cart_item(cart_repository, "c1", "m1")
+
+        assert [item.menu_item_id for item in cart.items] == ["m2"]
+        assert cart.subtotal == Decimal("2.50")
+
+    @pytest.mark.anyio
+    async def test_removing_last_item_deletes_cart(self, cart_repository):
+        await add_two_item_cart(cart_repository)
+        await carts_service.remove_cart_item(cart_repository, "c1", "m1")
+
+        assert await carts_service.remove_cart_item(cart_repository, "c1", "m2") is None
+        assert await cart_repository.get_cart_by_customer_id("c1") is None
+
+    @pytest.mark.anyio
+    async def test_item_not_in_cart_raises(self, cart_repository):
+        await add_two_item_cart(cart_repository)
+
+        with pytest.raises(CartItemNotFoundError):
+            await carts_service.remove_cart_item(cart_repository, "c1", "missing")
+
 
 async def seed_create_cart_data(user_repository, restaurant_repository, menu_item_repository):
     """An active customer, an inactive customer, a restaurant owner; one active and one

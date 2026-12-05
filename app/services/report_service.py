@@ -6,22 +6,27 @@ from app.schemas.order import OrderStatus
 from app.repositories.order_item_repository import OrderItemRepository
 
 
-async def get_order_status_counts(order_repository: OrderRepository) -> dict[str, int]:
+async def _get_orders(order_repository: OrderRepository, restaurant_id: str | None):
+    """All orders, or only one restaurant's orders when restaurant_id is given."""
+    orders = await order_repository.get_all()
+    if restaurant_id is None:
+        return orders
+    return [order for order in orders if order.restaurant_id == restaurant_id]
+
+async def get_order_status_counts(order_repository: OrderRepository, restaurant_id: str | None = None) -> dict[str, int]:
     counts = {}
     for status in get_args(OrderStatus):
         counts[status] = 0
 
-    orders = await order_repository.get_all()
-    for order in orders:
+    for order in await _get_orders(order_repository, restaurant_id):
         counts[order.status] += 1
 
     return counts
 
-async def get_revenue_by_restaurant(order_repository: OrderRepository) -> dict[str, Decimal]:
+async def get_revenue_by_restaurant(order_repository: OrderRepository, restaurant_id: str | None = None) -> dict[str, Decimal]:
     revenue = {}
 
-    orders = await order_repository.get_all()
-    for order in orders:
+    for order in await _get_orders(order_repository, restaurant_id):
         if order.status != "delivered":
             continue
 
@@ -36,15 +41,16 @@ async def get_top_menu_items(
         order_repository: OrderRepository,
         order_item_repository: OrderItemRepository,
         limit: int = 5,
+        restaurant_id: str | None = None,
 ) -> list[dict]:
-    cancelled_order_ids = []
-    for order in await order_repository.get_all():
-        if order.status == "cancelled":
-            cancelled_order_ids.append(order.id)
+    counted_order_ids = set()
+    for order in await _get_orders(order_repository, restaurant_id):
+        if order.status != "cancelled":
+            counted_order_ids.add(order.id)
 
     quantities = {}
     for item in await order_item_repository.get_all():
-        if item.order_id in cancelled_order_ids:
+        if item.order_id not in counted_order_ids:
             continue
 
         if item.menu_item_id not in quantities:

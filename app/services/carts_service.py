@@ -6,9 +6,10 @@ from app.repositories.exceptions import RestaurantNotFoundError as RepoRestauran
 from app.repositories.menu_item_repository import MenuItemRepository
 from app.repositories.restaurant_repository import RestaurantRepository
 from app.repositories.user_repository import UserRepository
-from app.schemas.cart import Cart, CartCreate, CartItem, CartItemAdd, CartItemResponse, CartResponse
+from app.schemas.cart import Cart, CartCreate, CartItem, CartItemAdd, CartItemResponse, CartItemUpdate, CartResponse
 from app.services.exceptions import (
     CartNotFoundError,
+    CartItemNotFoundError,
     CustomerNotFoundError,
     DuplicateCartError,
     InactiveMenuItemError,
@@ -93,6 +94,7 @@ async def retrieve_cart(
 
         items = [
             CartItemResponse(
+                menu_item_id=item.menu_item_id,
                 menu_item_name=await menu_item_repository.get_menu_item_name_by_id(item.menu_item_id),
                 quantity=item.quantity,
                 price=item.price,
@@ -151,6 +153,50 @@ async def add_item_to_cart(
         items=items,
         subtotal=_calculate_subtotal(items),
     )
+    await cart_repository.update_record(customer_id, updated_cart)
+    return updated_cart
+
+
+async def _get_cart_and_item_index(cart_repository: CartRepository, customer_id: str, menu_item_id: str) -> tuple[Cart, int]:
+    cart = await cart_repository.get_cart_by_customer_id(customer_id)
+    if cart is None:
+        raise CartNotFoundError(f"No active cart found for customer {customer_id}.")
+
+    for i, item in enumerate(cart.items):
+        if item.menu_item_id == menu_item_id:
+            return cart, i
+
+    raise CartItemNotFoundError(f"Menu item with id {menu_item_id} is not in the cart.")
+
+
+async def update_cart_item_quantity(
+        cart_repository: CartRepository,
+        customer_id: str,
+        menu_item_id: str,
+        data: CartItemUpdate,
+        ) -> Cart:
+
+    cart, index = await _get_cart_and_item_index(cart_repository, customer_id, menu_item_id)
+
+    items = list(cart.items)
+    items[index] = items[index].model_copy(update={"quantity": data.quantity})
+
+    updated_cart = cart.model_copy(update={"items": items, "subtotal": _calculate_subtotal(items)})
+    await cart_repository.update_record(customer_id, updated_cart)
+    return updated_cart
+
+
+async def remove_cart_item(cart_repository: CartRepository, customer_id: str, menu_item_id: str) -> Cart | None:
+    cart, index = await _get_cart_and_item_index(cart_repository, customer_id, menu_item_id)
+
+    items = list(cart.items)
+    del items[index]
+
+    if not items:
+        await cart_repository.delete_record(customer_id)
+        return None
+
+    updated_cart = cart.model_copy(update={"items": items, "subtotal": _calculate_subtotal(items)})
     await cart_repository.update_record(customer_id, updated_cart)
     return updated_cart
 

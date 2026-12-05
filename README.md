@@ -75,13 +75,27 @@ pip install -r requirements.txt
 
 ## Running the Application
 
-To start the application, run the following command in your terminal:
+The app has two parts that run at the same time, each in its own terminal.
+
+**1. Backend (FastAPI)**: from the project root, with the virtual environment activated:
 
 ```bash
 uvicorn app.main:app --reload
 ```
 
-The application can then be opened in your web browser at [http://127.0.0.1:8000](http://127.0.0.1:8000)
+The API runs at http://127.0.0.1:8000 and its documentation at http://127.0.0.1:8000/docs.
+
+The backend reads `SECRET_KEY`, `ALGORITHM` and `ACCESS_TOKEN_EXPIRE_MINUTES` from a `.env` file in the project root. Ask a teammate for the values; `.env` is in `.gitignore` and must not be committed.
+
+**2. Frontend (React)**: requires Node.js (LTS). In a second terminal:
+
+```bash
+cd expF/react
+npm install
+npm run dev
+```
+
+`npm install` is only needed the first time and after dependencies change. Open the address Vite prints (usually http://localhost:5173). Requests to `/api` are forwarded to the backend on port 8000, so keep the backend running.
 
 ### API Endpoint Paths
 
@@ -99,6 +113,15 @@ API documentation can be found at: `/docs`
 - `GET /restaurants/new` - Return the create new restaurant page
 - `GET /restaurants/{restaurant_id}` - Return the detail to a specfic restaurant
 - `GET /update-restaurjants/{restaurant_id}` - Returns the update new restaurant page
+
+- `GET /api/token` - Returns a JWT access token for authenticated users.
+  - **Request body** (`OAuth2PasswordRequestForm`): `{"username": str, "password": str}`
+  - Note that the form data accepts a `username` field, but the API uses the `email` field for authentication. The `username` field should contain the user's email address.
+  - **Responses:**
+    - `200 OK` - Returns a JSON object with the access token and token type.
+    - `400 Bad Request` - The request is malformed, missing required parameters, or the user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user does not have permission to access the resource (is not an admin)
 
 #### Restaurant API Endpoints
 
@@ -222,6 +245,14 @@ Endpoints for user-related operations are available under the `/api/users/` path
 
 **Root:** `/api/users`
 
+- `GET /me` - Retrieves the details of the currently authenticated user.
+  - **Permitted roles:** Customer, Restaurant Owner, Admin
+  - **Request body:** None
+  - **Responses:**
+    - `200 OK` - Returns the `User` object of the currently authenticated user.
+    - `400 Bad Request` - The request is malformed, missing required parameters, or the user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+
 ##### Customer Account API Endpoints
 
 **Root:** `/api/users/c`
@@ -290,6 +321,7 @@ Endpoints for user-related operations are available under the `/api/users/` path
     - `404 Not Found` - The restaurant owner with the given ID does not exist.
     - `409 Conflict` - A restaurant owner with the given email already exists.
     - `422 Unprocessable Entity` - The request body is invalid or missing required fields
+
 #### Driver account API Endpoints
 **Root:** `/api/users/d`
 
@@ -311,6 +343,7 @@ Endpoints for user-related operations are available under the `/api/users/` path
     - `404 Not Found` - The driver with the given ID does not exist.
     - `409 Conflict` - A driver with the given email already exists.
     - `422 Unprocessable Entity` - The request body is invalid or missing required fields
+
 #### Cart API Endpoints
 
 **Root:** `/api/carts`
@@ -356,18 +389,39 @@ Endpoints for user-related operations are available under the `/api/users/` path
     - `404 Not Found` - The customer does not have an active cart, or the menu item does not exist
     - `422 Unprocessable Entity` - Invalid request body, the menu item is unavailable, or the menu item belongs to a different restaurant than the cart
 
+- `PATCH /me/items/{menu_item_id}` - Sets the quantity of an item already in the customer's cart and recalculates the subtotal.
+  - **Path parameter:** `menu_item_id` (string)
+  - **Request body** (`CartItemUpdate`): `{ "quantity": int (must be > 0) }`
+  - **Responses:**
+    - `200 OK` - Returns the updated `Cart`
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user is not a customer
+    - `404 Not Found` - The customer has no active cart, or the item is not in the cart
+    - `422 Unprocessable Entity` - The quantity is missing or less than 1
+
+- `DELETE /me/items/{menu_item_id}` - Removes an item from the customer's cart. Removing the last item deletes the cart.
+  - **Path parameter:** `menu_item_id` (string)
+  - **Responses:**
+    - `204 No Content` - The item was removed
+    - `400 Bad Request` - The user is inactive
+    - `401 Unauthorized` - The user is not authenticated
+    - `403 Forbidden` - The user is not a customer
+    - `404 Not Found` - The customer has no active cart, or the item is not in the cart
+
 #### Order API Endpoints
 
 **Root:** `/api/orders`
 
 - `POST /` - Checks out a customer's cart: creates an order using the current menu item prices, saves it with its items, and deletes the cart.
+  - **Query parameter (optional):** `address_label` (string) - which saved address to deliver to. Without it, the customer's first saved address is used. The customer must have at least one saved address.
   - **Request body** (`OrderCreate`): `{ "customer_id": str }`
   - **Responses:**
     - `201 Created` - Returns the created `Order` (`id`, `customer_id`, `restaurant_id`, `order_date`, `status` = `pending`, `total`, `restaurant_name`, `delivery_address`). The restaurant name, menu item names, prices and the customer's first saved address are saved as a snapshot at checkout, so later changes do not affect the order.
     - `400 Bad Request` - The user is inactive
     - `401 Unauthorized` - The user is not authenticated
     - `403 Forbidden` - The user does not have permission to create an order (is not a customer)
-    - `404 Not Found` - The customer does not exist, is not an active customer, or has no active cart
+    - `404 Not Found` - The customer does not exist, is not an active customer, has no active cart, has no saved address, or has no address with the given label
     - `409 Conflict` - A cart item belongs to a different restaurant than the cart
     - `422 Unprocessable Entity` - Invalid request body, the cart is empty, or the restaurant or a menu item is missing or inactive
 
@@ -466,7 +520,7 @@ Endpoints for user-related operations are available under the `/api/users/` path
 
 **Root:** `/api/reports`
 
-All report endpoints are read-only and only available to admins and restaurant owners.
+All report endpoints are read-only and only available to admins and restaurant owners. Admins see every restaurant; restaurant owners only see their own restaurant's orders (and nothing if they have no restaurant yet).
 
 - `GET /order-status-counts` - Returns how many orders are in each status. Every status is included, with `0` if no orders have it.
   - **Request body:** None
@@ -514,6 +568,24 @@ Tests can be run with the following command in your terminal:
 ```bash
 pytest -v
 ```
+To test out different account, here are some login and different id 
+- customer account: 
+  - Email:test@example.com 
+  - Password: password 
+  - customer_id: 01a1e9a4-021a-7f27-8546-c524b7f1ae7b
+- restaurant owner account: kinfolk
+  - Email: owner@kinfolk.com
+  - Password: password
+  - restaurant_id: 01a0fd78-2c5c-72f4-b913-672a802a7116
+- driver account:
+  - Email: new@gmail.com
+  - Password: newPw
+  - driver_id: 01a24055-fef0-7fff-9d8a-01b02a0ce956
+- admin account:
+  - Email: admin@pilates.com
+  - Password: password
+- delivery_id: 01a242b3-49f9-7654-beb8-3babc3a97bf5
+- order_id: 01a242b0-bb6a-7740-9907-6704ea367388
 
 ## Repository Structure
 
@@ -550,9 +622,8 @@ Food-Delivery-project/
 │   │   └── Team-Meeting-2026-10-26.md
 │   ├── Software-Architecture.md
 │   └── Software-Requirements-Specification.md
-├── frontend/
-│   ├── css/
-│   └── js/
+├── expF/
+│   ├── react/
 ├── tests/
 ├── PROVENANCE.md
 ├── .gitignore
